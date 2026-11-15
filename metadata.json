@@ -1,0 +1,6 @@
+{
+  "name": "StockLedger",
+  "description": "Mobile-friendly inventory, sales invoicing, purchasing, supplier, and stock movement management application with role-based permissions and backup/restore.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
