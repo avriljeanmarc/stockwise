@@ -57,6 +57,7 @@
     moreOpen: false,
     banner: null, // { type: 'error'|'success', text: string }
     useLocalFallback: false,
+    phpDirectMode: false,
     // View states
     dashboard: null,
     products: [],
@@ -198,6 +199,13 @@
     localStorage.setItem(LOCAL_DB_KEY, JSON.stringify(db));
   }
 
+  function resolveApiUrl(path) {
+    if (!state.phpDirectMode) return path;
+    const stripped = path.replace(/^\/api\/?/, '');
+    const [routePart, queryPart] = stripped.split('?');
+    return `./api.php?route=${encodeURIComponent(routePart)}${queryPart ? '&' + queryPart : ''}`;
+  }
+
   async function api(path, options = {}) {
     if (!state.useLocalFallback) {
       const token = getToken();
@@ -208,7 +216,7 @@
       if (token) headers['Authorization'] = 'Bearer ' + token;
 
       try {
-        const res = await fetch(path, Object.assign({}, options, { headers }));
+        const res = await fetch(resolveApiUrl(path), Object.assign({}, options, { headers }));
         if (res.status === 401 && path !== '/api/auth/login') {
           setToken(null);
           state.user = null;
@@ -2393,12 +2401,33 @@
     }
   });
 
-  async function init() {
+  async function detectBackend() {
     try {
-      await api('/api/health');
-    } catch {
-      state.useLocalFallback = true;
-    }
+      const res = await fetch('/api/health');
+      const ct = res.headers.get('content-type') || '';
+      if (res.ok && ct.includes('application/json')) {
+        const data = await res.json();
+        if (data && data.ok) return;
+      }
+    } catch {}
+
+    try {
+      const res = await fetch('./api.php?route=health');
+      const ct = res.headers.get('content-type') || '';
+      if (res.ok && ct.includes('application/json')) {
+        const data = await res.json();
+        if (data && data.ok) {
+          state.phpDirectMode = true;
+          return;
+        }
+      }
+    } catch {}
+
+    state.useLocalFallback = true;
+  }
+
+  async function init() {
+    await detectBackend();
 
     const token = getToken();
     if (token) {
