@@ -47,64 +47,90 @@ function seed_if_empty(PDO $pdo): void
     try {
         $now = now_mysql();
 
-        $insUser = $pdo->prepare(
-            'INSERT INTO users (username, full_name, email, password_hash, role, active, created_at)
+        // Companies
+        $insComp = $pdo->prepare(
+            'INSERT INTO companies (name, code, email, phone, address, active, created_at)
              VALUES (?, ?, ?, ?, ?, 1, ?)'
         );
-        $insUser->execute(['admin', 'Elena Vance', 'elena@stockledger.local', password_hash('admin123', PASSWORD_DEFAULT), 'administrator', $now]);
-        $adminId = (int) $pdo->lastInsertId();
+        $insComp->execute(['Apex Retail & Hardware', 'APEX', 'ops@apexretail.local', '+1 (415) 555-0100', '480 Market St, San Francisco, CA', $now]);
+        $comp1 = (int) $pdo->lastInsertId();
 
-        $insUser->execute(['cashier', 'Marcus Chen', 'marcus@stockledger.local', password_hash('cashier123', PASSWORD_DEFAULT), 'cashier', $now]);
-        $cashierId = (int) $pdo->lastInsertId();
+        $insComp->execute(['BlueWave Pharmacy & Care', 'BLUEWAVE', 'hello@bluewavecare.local', '+1 (206) 555-0240', '210 Pine St, Seattle, WA', $now]);
+        $comp2 = (int) $pdo->lastInsertId();
 
+        // Users: Master Admin + Company 1 (Admin & Cashier) + Company 2 (Admin & Cashier)
+        $insUser = $pdo->prepare(
+            'INSERT INTO users (company_id, username, full_name, email, password_hash, role, active, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, 1, ?)'
+        );
+        $insUser->execute([null, 'master', 'Elena Vance', 'master@stockledger.local', password_hash('master123', PASSWORD_DEFAULT), 'master_admin', $now]);
+        $masterId = (int) $pdo->lastInsertId();
+
+        $insUser->execute([$comp1, 'admin', 'Daniel Brooks', 'daniel@apexretail.local', password_hash('admin123', PASSWORD_DEFAULT), 'administrator', $now]);
+        $apexAdminId = (int) $pdo->lastInsertId();
+
+        $insUser->execute([$comp1, 'cashier', 'Marcus Chen', 'marcus@apexretail.local', password_hash('cashier123', PASSWORD_DEFAULT), 'cashier', $now]);
+
+        $insUser->execute([$comp2, 'blueadmin', 'Sophia Patel', 'sophia@bluewavecare.local', password_hash('blue123', PASSWORD_DEFAULT), 'administrator', $now]);
+        $blueAdminId = (int) $pdo->lastInsertId();
+
+        $insUser->execute([$comp2, 'bluecashier', 'Noah Alvarez', 'noah@bluewavecare.local', password_hash('blue123', PASSWORD_DEFAULT), 'cashier', $now]);
+
+        // Suppliers
         $insSup = $pdo->prepare(
-            'INSERT INTO suppliers (name, contact_person, phone, email, address, notes, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO suppliers (company_id, name, contact_person, phone, email, address, notes, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
         );
-        $insSup->execute(['Pacific Hardware Supply', 'David Park', '+1 (415) 555-0142', 'orders@pacifichardware.com', '480 Industrial Way, Oakland, CA', 'Primary fastener & tool distributor. Net-30 terms.', $now]);
-        $sup1 = (int) $pdo->lastInsertId();
+        $insSup->execute([$comp1, 'Pacific Hardware Supply', 'David Park', '+1 (415) 555-0142', 'orders@pacifichardware.com', '480 Industrial Way, Oakland, CA', 'Net-30 terms', $now]);
+        $s1 = (int) $pdo->lastInsertId();
+        $insSup->execute([$comp1, 'Apex Packaging Co.', 'Sonia Alvarez', '+1 (312) 555-0198', 'sales@apexpackaging.io', '920 Commerce Blvd, Chicago, IL', 'Corrugated boxes & thermal rolls', $now]);
+        $s2 = (int) $pdo->lastInsertId();
 
-        $insSup->execute(['Apex Packaging Co.', 'Sonia Alvarez', '+1 (312) 555-0198', 'sales@apexpackaging.io', '920 Commerce Blvd, Chicago, IL', 'Corrugated boxes, labels, and thermal rolls.', $now]);
-        $sup2 = (int) $pdo->lastInsertId();
+        $insSup->execute([$comp2, 'MedCore Wholesale', 'Claire Lin', '+1 (503) 555-0188', 'orders@medcore.co', '88 Cedar Ave, Portland, OR', 'Medical & clinic consumables', $now]);
+        $s3 = (int) $pdo->lastInsertId();
+        $insSup->execute([$comp2, 'Cascade Pharma Logistics', 'Owen Reid', '+1 (206) 555-0162', 'supply@cascadepharma.io', '14 Harbor Blvd, Tacoma, WA', 'Cold-chain & OTC packaging', $now]);
+        $s4 = (int) $pdo->lastInsertId();
 
-        $insSup->execute(['Northern Tech Components', 'Liam O\'Connor', '+1 (206) 555-0175', 'supply@northerntech.co', '112 Harbor Ave, Seattle, WA', 'Barcode scanners, scales, and USB peripherals.', $now]);
-        $sup3 = (int) $pdo->lastInsertId();
-
-        $insSup->execute(['Metro Office & Retail', 'Hannah Kim', '+1 (646) 555-0119', 'accounts@metroretail.com', '77 Mercer St, New York, NY', 'Point-of-sale accessories and stationery.', $now]);
-        $sup4 = (int) $pdo->lastInsertId();
-
-        $products = [
-            ['ELC-1042', 'Wireless 2D Barcode Scanner', 'Electronics', 'unit', 42.00, 79.00, 18, 6, $sup3],
-            ['ELC-1088', 'Thermal Receipt Printer 80mm', 'Electronics', 'unit', 88.00, 149.00, 4, 5, $sup3],
-            ['PKG-2010', 'Thermal Label Roll (1000ct)', 'Packaging', 'roll', 6.50, 14.00, 64, 15, $sup2],
-            ['PKG-2045', 'Kraft Shipping Box 12x10x6', 'Packaging', 'pack', 18.00, 34.00, 28, 10, $sup2],
-            ['HDW-3012', 'Stainless Steel Shelving Bracket', 'Hardware', 'pair', 9.20, 19.50, 42, 12, $sup1],
-            ['HDW-3077', 'Heavy-Duty Utility Knife Set', 'Hardware', 'set', 7.50, 16.00, 3, 8, $sup1],
-            ['OFF-4015', 'Cash Drawer Insert Tray (5-Bill)', 'Office', 'unit', 22.00, 45.00, 11, 4, $sup4],
-            ['OFF-4090', 'Carbonless Invoice Book (3-Part)', 'Office', 'book', 4.80, 11.50, 0, 10, $sup4],
-            ['ELC-1120', 'Digital Bench Scale 30kg', 'Electronics', 'unit', 54.00, 98.00, 9, 4, $sup3],
-            ['PKG-2110', 'Tamper-Evident Security Tape', 'Packaging', 'roll', 5.00, 12.00, 35, 12, $sup2],
-        ];
-
+        // Products
         $insProd = $pdo->prepare(
-            'INSERT INTO products (sku, name, category, unit, cost_price, sale_price, quantity, min_stock, supplier_id, updated_at, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-        );
-        $insMov = $pdo->prepare(
-            'INSERT INTO stock_movements (product_id, product_name, sku, movement_type, quantity_change, previous_qty, new_qty, reference, note, user_id, user_name, created_at)
+            'INSERT INTO products (company_id, sku, name, category, unit, cost_price, sale_price, quantity, min_stock, supplier_id, updated_at, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
+        $insMov = $pdo->prepare(
+            'INSERT INTO stock_movements (company_id, product_id, product_name, sku, movement_type, quantity_change, previous_qty, new_qty, reference, note, user_id, user_name, created_at)
+             VALUES (?, ?, ?, ?, "initial", ?, 0, ?, "INIT-SEED", "Opening inventory balance", ?, ?, ?)'
+        );
 
-        foreach ($products as $p) {
-            $insProd->execute([$p[0], $p[1], $p[2], $p[3], $p[4], $p[5], $p[6], $p[7], $p[8], $now, $now]);
+        $apexProducts = [
+            ['ELC-1042', 'Wireless 2D Barcode Scanner', 'Electronics', 'unit', 42.00, 79.00, 18, 6, $s1],
+            ['ELC-1088', 'Thermal Receipt Printer 80mm', 'Electronics', 'unit', 88.00, 149.00, 4, 5, $s1],
+            ['PKG-2010', 'Thermal Label Roll (1000ct)', 'Packaging', 'roll', 6.50, 14.00, 64, 15, $s2],
+            ['HDW-3077', 'Heavy-Duty Utility Knife Set', 'Hardware', 'set', 7.50, 16.00, 3, 8, $s1],
+            ['OFF-4090', 'Carbonless Invoice Book (3-Part)', 'Office', 'book', 4.80, 11.50, 0, 10, $s2],
+            ['ELC-1120', 'Digital Bench Scale 30kg', 'Electronics', 'unit', 54.00, 98.00, 9, 4, $s1],
+        ];
+        foreach ($apexProducts as $p) {
+            $insProd->execute([$comp1, $p[0], $p[1], $p[2], $p[3], $p[4], $p[5], $p[6], $p[7], $p[8], $now, $now]);
             $pid = (int) $pdo->lastInsertId();
-            $insMov->execute([$pid, $p[1], $p[0], 'initial', $p[6], 0, $p[6], 'INIT-SEED', 'Opening inventory balance', $adminId, 'Elena Vance', $now]);
+            $insMov->execute([$comp1, $pid, $p[1], $p[0], $p[6], $p[6], $apexAdminId, 'Daniel Brooks', $now]);
+        }
+
+        $blueProducts = [
+            ['MED-5001', 'Digital Infrared Thermometer', 'Diagnostics', 'unit', 16.00, 34.00, 22, 6, $s3],
+            ['MED-5014', 'Nitrile Exam Gloves (Box 100)', 'Supplies', 'box', 5.50, 13.00, 4, 10, $s3],
+            ['OTC-6020', 'Sterile First Aid Kit Pro', 'First Aid', 'kit', 19.00, 42.00, 15, 5, $s4],
+            ['OTC-6055', 'Antiseptic Hand Gel 500ml', 'Hygiene', 'bottle', 3.20, 8.50, 0, 12, $s4],
+        ];
+        foreach ($blueProducts as $p) {
+            $insProd->execute([$comp2, $p[0], $p[1], $p[2], $p[3], $p[4], $p[5], $p[6], $p[7], $p[8], $now, $now]);
+            $pid = (int) $pdo->lastInsertId();
+            $insMov->execute([$comp2, $pid, $p[1], $p[0], $p[6], $p[6], $blueAdminId, 'Sophia Patel', $now]);
         }
 
         $pdo->prepare(
-            'INSERT INTO activity_logs (user_id, user_name, user_role, action, entity_type, entity_id, details, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-        )->execute([$adminId, 'Elena Vance', 'administrator', 'System Seed', 'system', 'INIT', 'Initialized starter catalog and accounts', $now]);
+            'INSERT INTO activity_logs (company_id, user_id, user_name, user_role, action, entity_type, entity_id, details, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        )->execute([null, $masterId, 'Elena Vance', 'master_admin', 'Platform Seed', 'system', 'INIT', 'Initialized multi-company platform with 2 companies', $now]);
 
         $pdo->commit();
     } catch (Throwable $e) {

@@ -5,7 +5,7 @@ require_once __DIR__ . '/config.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Access-Control-Allow-Origin: *');
-header('Access-Control-Allow-Headers: Content-Type, Authorization');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Company-Id');
 header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
@@ -47,6 +47,9 @@ function map_user(array $row): array
 {
     return [
         'id' => (int) $row['id'],
+        'companyId' => $row['company_id'] !== null ? (int) $row['company_id'] : null,
+        'companyName' => $row['company_name'] ?? null,
+        'companyCode' => $row['company_code'] ?? null,
         'username' => (string) $row['username'],
         'fullName' => (string) $row['full_name'],
         'email' => (string) ($row['email'] ?? ''),
@@ -56,10 +59,29 @@ function map_user(array $row): array
     ];
 }
 
+function map_company(array $row): array
+{
+    return [
+        'id' => (int) $row['id'],
+        'name' => (string) $row['name'],
+        'code' => (string) $row['code'],
+        'email' => (string) ($row['email'] ?? ''),
+        'phone' => (string) ($row['phone'] ?? ''),
+        'address' => (string) ($row['address'] ?? ''),
+        'active' => (bool) $row['active'],
+        'userCount' => isset($row['user_count']) ? (int) $row['user_count'] : 0,
+        'productCount' => isset($row['product_count']) ? (int) $row['product_count'] : 0,
+        'inventoryValue' => isset($row['inventory_value']) ? (float) $row['inventory_value'] : 0.0,
+        'salesRevenue' => isset($row['sales_revenue']) ? (float) $row['sales_revenue'] : 0.0,
+        'createdAt' => str_replace(' ', 'T', (string) $row['created_at']) . 'Z',
+    ];
+}
+
 function map_product(array $row): array
 {
     return [
         'id' => (int) $row['id'],
+        'companyId' => (int) $row['company_id'],
         'sku' => (string) $row['sku'],
         'name' => (string) $row['name'],
         'category' => (string) $row['category'],
@@ -77,28 +99,27 @@ function map_product(array $row): array
 
 function map_supplier(array $row): array
 {
-    $out = [
+    return [
         'id' => (int) $row['id'],
+        'companyId' => (int) $row['company_id'],
         'name' => (string) $row['name'],
         'contactPerson' => (string) ($row['contact_person'] ?? ''),
         'phone' => (string) ($row['phone'] ?? ''),
         'email' => (string) ($row['email'] ?? ''),
         'address' => (string) ($row['address'] ?? ''),
         'notes' => (string) ($row['notes'] ?? ''),
+        'productCount' => isset($row['product_count']) ? (int) $row['product_count'] : 0,
         'createdAt' => str_replace(' ', 'T', (string) $row['created_at']) . 'Z',
     ];
-    if (isset($row['product_count'])) {
-        $out['productCount'] = (int) $row['product_count'];
-    }
-    return $out;
 }
 
-function log_activity(PDO $pdo, array $user, string $action, string $entityType, $entityId, string $details): void
+function log_activity(PDO $pdo, ?int $companyId, array $user, string $action, string $entityType, $entityId, string $details): void
 {
     $pdo->prepare(
-        'INSERT INTO activity_logs (user_id, user_name, user_role, action, entity_type, entity_id, details, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO activity_logs (company_id, user_id, user_name, user_role, action, entity_type, entity_id, details, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
     )->execute([
+        $companyId,
         $user['id'],
         $user['fullName'],
         $user['role'],
@@ -118,9 +139,10 @@ function require_auth(PDO $pdo): array
     }
 
     $stmt = $pdo->prepare(
-        'SELECT u.*, s.expires_at
+        'SELECT u.*, c.name AS company_name, c.code AS company_code, c.active AS company_active, s.expires_at
          FROM sessions s
          JOIN users u ON u.id = s.user_id
+         LEFT JOIN companies c ON c.id = u.company_id
          WHERE s.token = ?'
     );
     $stmt->execute([$token]);
@@ -136,15 +158,57 @@ function require_auth(PDO $pdo): array
     if (!(bool) $row['active']) {
         json_out(['error' => 'Account is deactivated.'], 403);
     }
+    if ($row['role'] !== 'master_admin' && $row['company_id'] !== null && !(bool) $row['company_active']) {
+        json_out(['error' => 'Your company workspace is currently deactivated. Contact the Master Administrator.'], 403);
+    }
 
     return ['user' => map_user($row), 'token' => $token];
 }
 
-function require_admin(array $user): void
+function is_master(array $user): bool
 {
-    if (($user['role'] ?? '') !== 'administrator') {
+    return ($user['role'] ?? '') === 'master_admin';
+}
+
+function require_admin_or_master(array $user): void
+{
+    if (!in_array($user['role'] ?? '', ['administrator', 'master_admin'], true)) {
         json_out(['error' => 'Administrator permission required for this action.'], 403);
     }
+}
+
+function require_master(array $user): void
+{
+    if (!is_master($user)) {
+        json_out(['error' => 'Master Administrator permission required.'], 403);
+    }
+}
+
+function resolve_company_scope(PDO $pdo, array $user): int
+{
+    if (!is_master($user)) {
+        if (empty($user['companyId'])) {
+            json_out(['error' => 'User is not assigned to any company.'], 403);
+        }
+        return (int) $user['companyId'];
+    }
+
+    $requested = $_GET['companyId'] ?? $_SERVER['HTTP_X_COMPANY_ID'] ?? null;
+    if ($requested !== null && $requested !== '' && is_numeric($requested)) {
+        $cid = (int) $requested;
+        $chk = $pdo->prepare('SELECT id FROM companies WHERE id = ?');
+        $chk->execute([$cid]);
+        if ($chk->fetchColumn()) {
+            return $cid;
+        }
+        json_out(['error' => 'Selected company not found.'], 404);
+    }
+
+    $first = $pdo->query('SELECT id FROM companies ORDER BY id ASC LIMIT 1')->fetchColumn();
+    if (!$first) {
+        json_out(['error' => 'No companies exist yet. Create a company first.'], 400);
+    }
+    return (int) $first;
 }
 
 function resolve_route(): string
@@ -165,12 +229,10 @@ try {
     $route = resolve_route();
     $parts = $route === '' ? [] : explode('/', $route);
 
-    // Health
     if ($route === 'health') {
         json_out(['ok' => true, 'engine' => 'php-mysql']);
     }
 
-    // Auth: Login
     if ($route === 'auth/login' && $method === 'POST') {
         $body = get_json_body();
         $username = strtolower(trim((string) ($body['username'] ?? '')));
@@ -179,7 +241,13 @@ try {
             json_out(['error' => 'Username and password are required.'], 400);
         }
 
-        $stmt = $pdo->prepare('SELECT * FROM users WHERE LOWER(username) = ? OR LOWER(email) = ? LIMIT 1');
+        $stmt = $pdo->prepare(
+            'SELECT u.*, c.name AS company_name, c.code AS company_code, c.active AS company_active
+             FROM users u
+             LEFT JOIN companies c ON c.id = u.company_id
+             WHERE LOWER(u.username) = ? OR LOWER(u.email) = ?
+             LIMIT 1'
+        );
         $stmt->execute([$username, $username]);
         $row = $stmt->fetch();
 
@@ -189,16 +257,18 @@ try {
         if (!(bool) $row['active']) {
             json_out(['error' => 'This user account is inactive.'], 403);
         }
+        if ($row['role'] !== 'master_admin' && $row['company_id'] !== null && !(bool) $row['company_active']) {
+            json_out(['error' => 'This company workspace is currently suspended.'], 403);
+        }
 
         $token = bin2hex(random_bytes(32));
         $now = now_mysql();
         $expires = gmdate('Y-m-d H:i:s', time() + 7 * 86400);
-
         $pdo->prepare('INSERT INTO sessions (token, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)')
             ->execute([$token, (int) $row['id'], $expires, $now]);
 
         $user = map_user($row);
-        log_activity($pdo, $user, 'Sign In', 'auth', $user['id'], 'Signed in as ' . $user['role']);
+        log_activity($pdo, $user['companyId'], $user, 'Sign In', 'auth', $user['id'], 'Signed in as ' . $user['role']);
         json_out(['token' => $token, 'user' => $user]);
     }
 
@@ -215,9 +285,116 @@ try {
         json_out(['user' => $user]);
     }
 
-    // Dashboard
+    // Companies (Master Admin only)
+    if ($parts[0] === 'companies') {
+        require_master($user);
+
+        if ($method === 'GET' && count($parts) === 1) {
+            $rows = $pdo->query(
+                'SELECT c.*,
+                   (SELECT COUNT(*) FROM users u WHERE u.company_id = c.id) AS user_count,
+                   (SELECT COUNT(*) FROM products p WHERE p.company_id = c.id) AS product_count,
+                   (SELECT COALESCE(SUM(p.quantity * p.sale_price), 0) FROM products p WHERE p.company_id = c.id) AS inventory_value,
+                   (SELECT COALESCE(SUM(s.total), 0) FROM sales s WHERE s.company_id = c.id) AS sales_revenue
+                 FROM companies c
+                 ORDER BY c.name ASC'
+            )->fetchAll();
+            json_out(['companies' => array_map('map_company', $rows)]);
+        }
+
+        if ($method === 'POST' && count($parts) === 1) {
+            $body = get_json_body();
+            $name = trim((string) ($body['name'] ?? ''));
+            $code = strtoupper(preg_replace('/[^A-Za-z0-9_-]/', '', trim((string) ($body['code'] ?? ''))));
+            if (!$name || !$code) {
+                json_out(['error' => 'Company name and code are required.'], 400);
+            }
+            $dup = $pdo->prepare('SELECT id FROM companies WHERE UPPER(code) = ?');
+            $dup->execute([$code]);
+            if ($dup->fetch()) {
+                json_out(['error' => "Company code \"{$code}\" already exists."], 409);
+            }
+
+            $adminUsername = strtolower(trim((string) ($body['adminUsername'] ?? '')));
+            $adminFullName = trim((string) ($body['adminFullName'] ?? ''));
+            $adminPassword = (string) ($body['adminPassword'] ?? '');
+            $createAdmin = $adminUsername !== '' || $adminFullName !== '' || $adminPassword !== '';
+            if ($createAdmin && (!$adminUsername || !$adminFullName || strlen($adminPassword) < 4)) {
+                json_out(['error' => 'Initial administrator requires username, full name, and password (min 4 chars).'], 400);
+            }
+            if ($createAdmin) {
+                $uDup = $pdo->prepare('SELECT id FROM users WHERE LOWER(username) = ?');
+                $uDup->execute([$adminUsername]);
+                if ($uDup->fetch()) {
+                    json_out(['error' => "Username \"{$adminUsername}\" is already taken."], 409);
+                }
+            }
+
+            $now = now_mysql();
+            $pdo->beginTransaction();
+            $pdo->prepare(
+                'INSERT INTO companies (name, code, email, phone, address, active, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)'
+            )->execute([
+                $name,
+                $code,
+                trim((string) ($body['email'] ?? '')),
+                trim((string) ($body['phone'] ?? '')),
+                trim((string) ($body['address'] ?? '')),
+                $now,
+            ]);
+            $cid = (int) $pdo->lastInsertId();
+
+            if ($createAdmin) {
+                $pdo->prepare(
+                    'INSERT INTO users (company_id, username, full_name, email, password_hash, role, active, created_at)
+                     VALUES (?, ?, ?, ?, ?, "administrator", 1, ?)'
+                )->execute([$cid, $adminUsername, $adminFullName, trim((string) ($body['email'] ?? '')), password_hash($adminPassword, PASSWORD_DEFAULT), $now]);
+            }
+
+            log_activity($pdo, $cid, $user, 'Create Company', 'company', $cid, "Created company {$name} ({$code})");
+            $pdo->commit();
+            json_out(['ok' => true, 'id' => $cid], 201);
+        }
+
+        if (count($parts) === 2 && is_numeric($parts[1])) {
+            $cid = (int) $parts[1];
+            if ($method === 'PUT') {
+                $body = get_json_body();
+                $stmt = $pdo->prepare('SELECT * FROM companies WHERE id = ?');
+                $stmt->execute([$cid]);
+                $existing = $stmt->fetch();
+                if (!$existing) {
+                    json_out(['error' => 'Company not found.'], 404);
+                }
+                $name = trim((string) ($body['name'] ?? $existing['name']));
+                $code = strtoupper(preg_replace('/[^A-Za-z0-9_-]/', '', trim((string) ($body['code'] ?? $existing['code']))));
+                $active = isset($body['active']) ? ((bool) $body['active'] ? 1 : 0) : (int) $existing['active'];
+                $pdo->prepare('UPDATE companies SET name=?, code=?, email=?, phone=?, address=?, active=? WHERE id=?')
+                    ->execute([
+                        $name,
+                        $code,
+                        trim((string) ($body['email'] ?? $existing['email'])),
+                        trim((string) ($body['phone'] ?? $existing['phone'])),
+                        trim((string) ($body['address'] ?? $existing['address'])),
+                        $active,
+                        $cid,
+                    ]);
+                log_activity($pdo, $cid, $user, 'Update Company', 'company', $cid, "Updated company {$name}");
+                json_out(['ok' => true]);
+            }
+            if ($method === 'DELETE') {
+                $pdo->prepare('DELETE FROM companies WHERE id = ?')->execute([$cid]);
+                log_activity($pdo, null, $user, 'Delete Company', 'company', $cid, "Deleted company #{$cid}");
+                json_out(['ok' => true]);
+            }
+        }
+    }
+
+    // Dashboard (Company-scoped)
     if ($route === 'dashboard' && $method === 'GET') {
-        $summary = $pdo->query(
+        $cid = resolve_company_scope($pdo, $user);
+
+        $sumStmt = $pdo->prepare(
             'SELECT
                COUNT(*) AS total_products,
                COALESCE(SUM(quantity), 0) AS total_units,
@@ -225,22 +402,34 @@ try {
                COALESCE(SUM(quantity * cost_price), 0) AS cost_value,
                COALESCE(SUM(CASE WHEN quantity > 0 AND quantity <= min_stock THEN 1 ELSE 0 END), 0) AS low_stock_count,
                COALESCE(SUM(CASE WHEN quantity <= 0 THEN 1 ELSE 0 END), 0) AS out_of_stock_count
-             FROM products'
-        )->fetch();
+             FROM products WHERE company_id = ?'
+        );
+        $sumStmt->execute([$cid]);
+        $summary = $sumStmt->fetch();
 
-        $salesSum = $pdo->query('SELECT COUNT(*) AS cnt, COALESCE(SUM(total), 0) AS revenue FROM sales')->fetch();
-        $purSum = $pdo->query('SELECT COUNT(*) AS cnt FROM purchases')->fetch();
+        $salesSumStmt = $pdo->prepare('SELECT COUNT(*) AS cnt, COALESCE(SUM(total), 0) AS revenue FROM sales WHERE company_id = ?');
+        $salesSumStmt->execute([$cid]);
+        $salesSum = $salesSumStmt->fetch();
 
-        $alertRows = $pdo->query(
+        $purSumStmt = $pdo->prepare('SELECT COUNT(*) AS cnt FROM purchases WHERE company_id = ?');
+        $purSumStmt->execute([$cid]);
+        $purSum = $purSumStmt->fetch();
+
+        $alertStmt = $pdo->prepare(
             'SELECT p.*, s.name AS supplier_name
              FROM products p
              LEFT JOIN suppliers s ON s.id = p.supplier_id
-             WHERE p.quantity <= p.min_stock
+             WHERE p.company_id = ? AND p.quantity <= p.min_stock
              ORDER BY p.quantity ASC, p.name ASC
              LIMIT 12'
-        )->fetchAll();
+        );
+        $alertStmt->execute([$cid]);
+        $alertRows = $alertStmt->fetchAll();
 
-        $recentSalesRows = $pdo->query('SELECT * FROM sales ORDER BY created_at DESC, id DESC LIMIT 5')->fetchAll();
+        $recentSalesStmt = $pdo->prepare('SELECT * FROM sales WHERE company_id = ? ORDER BY created_at DESC, id DESC LIMIT 5');
+        $recentSalesStmt->execute([$cid]);
+        $recentSalesRows = $recentSalesStmt->fetchAll();
+
         $itemStmt = $pdo->prepare('SELECT * FROM sale_items WHERE sale_id = ?');
         $recentSales = [];
         foreach ($recentSalesRows as $s) {
@@ -255,7 +444,6 @@ try {
                 'unitPrice' => (float) $it['unit_price'],
                 'lineTotal' => (float) $it['line_total'],
             ], $itemStmt->fetchAll());
-
             $recentSales[] = [
                 'id' => (int) $s['id'],
                 'invoiceNumber' => (string) $s['invoice_number'],
@@ -273,7 +461,8 @@ try {
             ];
         }
 
-        $movRows = $pdo->query('SELECT * FROM stock_movements ORDER BY created_at DESC, id DESC LIMIT 6')->fetchAll();
+        $movStmt = $pdo->prepare('SELECT * FROM stock_movements WHERE company_id = ? ORDER BY created_at DESC, id DESC LIMIT 6');
+        $movStmt->execute([$cid]);
         $recentMovements = array_map(fn($m) => [
             'id' => (int) $m['id'],
             'productId' => $m['product_id'] !== null ? (int) $m['product_id'] : null,
@@ -288,15 +477,15 @@ try {
             'userId' => $m['user_id'] !== null ? (int) $m['user_id'] : null,
             'userName' => (string) $m['user_name'],
             'createdAt' => str_replace(' ', 'T', (string) $m['created_at']) . 'Z',
-        ], $movRows);
+        ], $movStmt->fetchAll());
 
         $dailySeries = [];
-        $sDayStmt = $pdo->prepare('SELECT COALESCE(SUM(total), 0) FROM sales WHERE DATE(created_at) = ?');
-        $pDayStmt = $pdo->prepare('SELECT COALESCE(SUM(total_cost), 0) FROM purchases WHERE DATE(created_at) = ?');
+        $sDayStmt = $pdo->prepare('SELECT COALESCE(SUM(total), 0) FROM sales WHERE company_id = ? AND DATE(created_at) = ?');
+        $pDayStmt = $pdo->prepare('SELECT COALESCE(SUM(total_cost), 0) FROM purchases WHERE company_id = ? AND DATE(created_at) = ?');
         for ($i = 6; $i >= 0; $i--) {
             $day = gmdate('Y-m-d', strtotime("-{$i} days"));
-            $sDayStmt->execute([$day]);
-            $pDayStmt->execute([$day]);
+            $sDayStmt->execute([$cid, $day]);
+            $pDayStmt->execute([$cid, $day]);
             $dailySeries[] = [
                 'date' => $day,
                 'salesTotal' => (float) $sDayStmt->fetchColumn(),
@@ -305,6 +494,7 @@ try {
         }
 
         json_out([
+            'companyId' => $cid,
             'metrics' => [
                 'totalProducts' => (int) $summary['total_products'],
                 'totalStockUnits' => (int) $summary['total_units'],
@@ -323,19 +513,23 @@ try {
         ]);
     }
 
-    // Products
+    // Products (Company-scoped)
     if ($parts[0] === 'products') {
+        $cid = resolve_company_scope($pdo, $user);
+
         if ($method === 'GET' && count($parts) === 1) {
-            $rows = $pdo->query(
+            $stmt = $pdo->prepare(
                 'SELECT p.*, s.name AS supplier_name
                  FROM products p
-                 LEFT JOIN suppliers s ON s.id = p.supplier_id
+                 LEFT JOIN suppliers s ON s.id = p.supplier_id AND s.company_id = p.company_id
+                 WHERE p.company_id = ?
                  ORDER BY p.name ASC'
-            )->fetchAll();
-            json_out(['products' => array_map('map_product', $rows)]);
+            );
+            $stmt->execute([$cid]);
+            json_out(['products' => array_map('map_product', $stmt->fetchAll())]);
         }
 
-        require_admin($user);
+        require_admin_or_master($user);
 
         if ($method === 'POST' && count($parts) === 1) {
             $body = get_json_body();
@@ -344,10 +538,10 @@ try {
             if (!$sku || !$name) {
                 json_out(['error' => 'SKU and product name are required.'], 400);
             }
-            $dup = $pdo->prepare('SELECT id FROM products WHERE UPPER(sku) = ?');
-            $dup->execute([$sku]);
+            $dup = $pdo->prepare('SELECT id FROM products WHERE company_id = ? AND UPPER(sku) = ?');
+            $dup->execute([$cid, $sku]);
             if ($dup->fetch()) {
-                json_out(['error' => "SKU \"{$sku}\" already exists."], 409);
+                json_out(['error' => "SKU \"{$sku}\" already exists in this company."], 409);
             }
 
             $category = trim((string) ($body['category'] ?? 'General')) ?: 'General';
@@ -357,36 +551,40 @@ try {
             $qty = max(0, (int) ($body['quantity'] ?? 0));
             $minStock = max(0, (int) ($body['minStock'] ?? 5));
             $supplierId = !empty($body['supplierId']) ? (int) $body['supplierId'] : null;
+            if ($supplierId !== null) {
+                $sChk = $pdo->prepare('SELECT id FROM suppliers WHERE id = ? AND company_id = ?');
+                $sChk->execute([$supplierId, $cid]);
+                if (!$sChk->fetchColumn()) {
+                    json_out(['error' => 'Supplier does not belong to this company.'], 400);
+                }
+            }
             $now = now_mysql();
 
             $pdo->beginTransaction();
             $pdo->prepare(
-                'INSERT INTO products (sku, name, category, unit, cost_price, sale_price, quantity, min_stock, supplier_id, updated_at, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-            )->execute([$sku, $name, $category, $unit, $cost, $sale, $qty, $minStock, $supplierId, $now, $now]);
+                'INSERT INTO products (company_id, sku, name, category, unit, cost_price, sale_price, quantity, min_stock, supplier_id, updated_at, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            )->execute([$cid, $sku, $name, $category, $unit, $cost, $sale, $qty, $minStock, $supplierId, $now, $now]);
             $newId = (int) $pdo->lastInsertId();
 
             if ($qty > 0) {
                 $pdo->prepare(
-                    'INSERT INTO stock_movements (product_id, product_name, sku, movement_type, quantity_change, previous_qty, new_qty, reference, note, user_id, user_name, created_at)
-                     VALUES (?, ?, ?, "initial", ?, 0, ?, "NEW-SKU", "Initial product stock", ?, ?, ?)'
-                )->execute([$newId, $name, $sku, $qty, $qty, $user['id'], $user['fullName'], $now]);
+                    'INSERT INTO stock_movements (company_id, product_id, product_name, sku, movement_type, quantity_change, previous_qty, new_qty, reference, note, user_id, user_name, created_at)
+                     VALUES (?, ?, ?, ?, "initial", ?, 0, ?, "NEW-SKU", "Initial product stock", ?, ?, ?)'
+                )->execute([$cid, $newId, $name, $sku, $qty, $qty, $user['id'], $user['fullName'], $now]);
             }
-            log_activity($pdo, $user, 'Create Product', 'product', $newId, "Added {$name} ({$sku})");
+            log_activity($pdo, $cid, $user, 'Create Product', 'product', $newId, "Added {$name} ({$sku})");
             $pdo->commit();
-
-            $stmt = $pdo->prepare('SELECT p.*, s.name AS supplier_name FROM products p LEFT JOIN suppliers s ON s.id = p.supplier_id WHERE p.id = ?');
-            $stmt->execute([$newId]);
-            json_out(['product' => map_product($stmt->fetch())], 201);
+            json_out(['ok' => true, 'id' => $newId], 201);
         }
 
         if (count($parts) === 2 && is_numeric($parts[1])) {
             $id = (int) $parts[1];
-            $stmt = $pdo->prepare('SELECT * FROM products WHERE id = ?');
-            $stmt->execute([$id]);
+            $stmt = $pdo->prepare('SELECT * FROM products WHERE id = ? AND company_id = ?');
+            $stmt->execute([$id, $cid]);
             $existing = $stmt->fetch();
             if (!$existing) {
-                json_out(['error' => 'Product not found.'], 404);
+                json_out(['error' => 'Product not found in this company.'], 404);
             }
 
             if ($method === 'PUT') {
@@ -407,36 +605,37 @@ try {
 
                 $pdo->beginTransaction();
                 $pdo->prepare(
-                    'UPDATE products SET sku=?, name=?, category=?, unit=?, cost_price=?, sale_price=?, quantity=?, min_stock=?, supplier_id=?, updated_at=? WHERE id=?'
-                )->execute([$sku, $name, $category, $unit, $cost, $sale, $qty, $minStock, $supplierId, $now, $id]);
+                    'UPDATE products SET sku=?, name=?, category=?, unit=?, cost_price=?, sale_price=?, quantity=?, min_stock=?, supplier_id=?, updated_at=? WHERE id=? AND company_id=?'
+                )->execute([$sku, $name, $category, $unit, $cost, $sale, $qty, $minStock, $supplierId, $now, $id, $cid]);
 
                 if ($qty !== $prevQty) {
                     $note = trim((string) ($body['adjustmentNote'] ?? '')) ?: 'Manual stock adjustment';
                     $pdo->prepare(
-                        'INSERT INTO stock_movements (product_id, product_name, sku, movement_type, quantity_change, previous_qty, new_qty, reference, note, user_id, user_name, created_at)
-                         VALUES (?, ?, ?, "adjustment", ?, ?, ?, "MANUAL-ADJ", ?, ?, ?, ?)'
-                    )->execute([$id, $name, $sku, $qty - $prevQty, $prevQty, $qty, $note, $user['id'], $user['fullName'], $now]);
+                        'INSERT INTO stock_movements (company_id, product_id, product_name, sku, movement_type, quantity_change, previous_qty, new_qty, reference, note, user_id, user_name, created_at)
+                         VALUES (?, ?, ?, ?, "adjustment", ?, ?, ?, "MANUAL-ADJ", ?, ?, ?, ?)'
+                    )->execute([$cid, $id, $name, $sku, $qty - $prevQty, $prevQty, $qty, $note, $user['id'], $user['fullName'], $now]);
                 }
-                log_activity($pdo, $user, 'Update Product', 'product', $id, "Updated {$name} ({$sku})");
+                log_activity($pdo, $cid, $user, 'Update Product', 'product', $id, "Updated {$name} ({$sku})");
                 $pdo->commit();
-
-                $stmt = $pdo->prepare('SELECT p.*, s.name AS supplier_name FROM products p LEFT JOIN suppliers s ON s.id = p.supplier_id WHERE p.id = ?');
-                $stmt->execute([$id]);
-                json_out(['product' => map_product($stmt->fetch())]);
+                json_out(['ok' => true]);
             }
 
             if ($method === 'DELETE') {
-                $pdo->prepare('DELETE FROM products WHERE id = ?')->execute([$id]);
-                log_activity($pdo, $user, 'Delete Product', 'product', $id, 'Deleted ' . $existing['name']);
+                $pdo->prepare('DELETE FROM products WHERE id = ? AND company_id = ?')->execute([$id, $cid]);
+                log_activity($pdo, $cid, $user, 'Delete Product', 'product', $id, 'Deleted ' . $existing['name']);
                 json_out(['ok' => true]);
             }
         }
     }
 
-    // Sales
+    // Sales (Company-scoped)
     if ($route === 'sales') {
+        $cid = resolve_company_scope($pdo, $user);
+
         if ($method === 'GET') {
-            $rows = $pdo->query('SELECT * FROM sales ORDER BY created_at DESC, id DESC LIMIT 100')->fetchAll();
+            $stmt = $pdo->prepare('SELECT * FROM sales WHERE company_id = ? ORDER BY created_at DESC, id DESC LIMIT 100');
+            $stmt->execute([$cid]);
+            $rows = $stmt->fetchAll();
             $itemStmt = $pdo->prepare('SELECT * FROM sale_items WHERE sale_id = ?');
             $sales = [];
             foreach ($rows as $s) {
@@ -475,24 +674,23 @@ try {
             if (!is_array($itemsIn) || count($itemsIn) === 0) {
                 json_out(['error' => 'Add at least one product to the invoice.'], 400);
             }
-
             $customerName = trim((string) ($body['customerName'] ?? 'Walk-in Customer')) ?: 'Walk-in Customer';
             $customerPhone = trim((string) ($body['customerPhone'] ?? ''));
-            $paymentMethod = in_array($body['paymentMethod'] ?? 'Cash', ['Cash', 'Card', 'Transfer'], true)
-                ? (string) $body['paymentMethod']
-                : 'Cash';
+            $paymentMethod = in_array($body['paymentMethod'] ?? 'Cash', ['Cash', 'Card', 'Transfer'], true) ? (string) $body['paymentMethod'] : 'Cash';
             $discount = max(0, (float) ($body['discount'] ?? 0));
             $notes = trim((string) ($body['notes'] ?? ''));
             $now = now_mysql();
 
             $pdo->beginTransaction();
             try {
-                $maxId = (int) $pdo->query('SELECT COALESCE(MAX(id), 0) FROM sales')->fetchColumn();
-                $invoiceNumber = 'INV-' . gmdate('Y') . '-' . str_pad((string) ($maxId + 1), 4, '0', STR_PAD_LEFT);
+                $cntStmt = $pdo->prepare('SELECT COUNT(*) FROM sales WHERE company_id = ?');
+                $cntStmt->execute([$cid]);
+                $seq = (int) $cntStmt->fetchColumn() + 1;
+                $invoiceNumber = 'INV-' . gmdate('Y') . '-' . str_pad((string) $seq, 4, '0', STR_PAD_LEFT);
 
                 $subtotal = 0.0;
                 $lines = [];
-                $lockStmt = $pdo->prepare('SELECT * FROM products WHERE id = ? FOR UPDATE');
+                $lockStmt = $pdo->prepare('SELECT * FROM products WHERE id = ? AND company_id = ? FOR UPDATE');
 
                 foreach ($itemsIn as $it) {
                     $pid = (int) ($it['productId'] ?? 0);
@@ -500,10 +698,10 @@ try {
                     if ($pid <= 0 || $qty <= 0) {
                         throw new RuntimeException('Invalid product or quantity.');
                     }
-                    $lockStmt->execute([$pid]);
+                    $lockStmt->execute([$pid, $cid]);
                     $prod = $lockStmt->fetch();
                     if (!$prod) {
-                        throw new RuntimeException("Product #{$pid} no longer exists.");
+                        throw new RuntimeException("Product #{$pid} not found in this company.");
                     }
                     $avail = (int) $prod['quantity'];
                     if ($avail < $qty) {
@@ -528,26 +726,26 @@ try {
                 $total = round($subtotal - $appliedDiscount, 2);
 
                 $pdo->prepare(
-                    'INSERT INTO sales (invoice_number, customer_name, customer_phone, payment_method, subtotal, discount, total, notes, created_by, created_by_name, created_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-                )->execute([$invoiceNumber, $customerName, $customerPhone, $paymentMethod, $subtotal, $appliedDiscount, $total, $notes, $user['id'], $user['fullName'], $now]);
+                    'INSERT INTO sales (company_id, invoice_number, customer_name, customer_phone, payment_method, subtotal, discount, total, notes, created_by, created_by_name, created_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                )->execute([$cid, $invoiceNumber, $customerName, $customerPhone, $paymentMethod, $subtotal, $appliedDiscount, $total, $notes, $user['id'], $user['fullName'], $now]);
                 $saleId = (int) $pdo->lastInsertId();
 
                 $insItem = $pdo->prepare('INSERT INTO sale_items (sale_id, product_id, product_name, sku, quantity, unit_price, line_total) VALUES (?, ?, ?, ?, ?, ?, ?)');
-                $updProd = $pdo->prepare('UPDATE products SET quantity = ?, updated_at = ? WHERE id = ?');
+                $updProd = $pdo->prepare('UPDATE products SET quantity = ?, updated_at = ? WHERE id = ? AND company_id = ?');
                 $insMov = $pdo->prepare(
-                    'INSERT INTO stock_movements (product_id, product_name, sku, movement_type, quantity_change, previous_qty, new_qty, reference, note, user_id, user_name, created_at)
-                     VALUES (?, ?, ?, "sale", ?, ?, ?, ?, ?, ?, ?, ?)'
+                    'INSERT INTO stock_movements (company_id, product_id, product_name, sku, movement_type, quantity_change, previous_qty, new_qty, reference, note, user_id, user_name, created_at)
+                     VALUES (?, ?, ?, ?, "sale", ?, ?, ?, ?, ?, ?, ?, ?)'
                 );
 
                 foreach ($lines as $l) {
                     $newQty = $l['prevQty'] - $l['qty'];
                     $insItem->execute([$saleId, $l['productId'], $l['name'], $l['sku'], $l['qty'], $l['unitPrice'], $l['lineTotal']]);
-                    $updProd->execute([$newQty, $now, $l['productId']]);
-                    $insMov->execute([$l['productId'], $l['name'], $l['sku'], -$l['qty'], $l['prevQty'], $newQty, $invoiceNumber, "Sold to {$customerName}", $user['id'], $user['fullName'], $now]);
+                    $updProd->execute([$newQty, $now, $l['productId'], $cid]);
+                    $insMov->execute([$cid, $l['productId'], $l['name'], $l['sku'], -$l['qty'], $l['prevQty'], $newQty, $invoiceNumber, "Sold to {$customerName}", $user['id'], $user['fullName'], $now]);
                 }
 
-                log_activity($pdo, $user, 'Create Sale', 'sale', $invoiceNumber, "Invoiced {$customerName} for $" . number_format($total, 2));
+                log_activity($pdo, $cid, $user, 'Create Sale', 'sale', $invoiceNumber, "Invoiced {$customerName} for $" . number_format($total, 2));
                 $pdo->commit();
 
                 $created = $pdo->prepare('SELECT * FROM sales WHERE id = ?');
@@ -590,12 +788,15 @@ try {
         }
     }
 
-    // Purchases (Admin only)
+    // Purchases (Company Admin or Master)
     if ($route === 'purchases') {
-        require_admin($user);
+        require_admin_or_master($user);
+        $cid = resolve_company_scope($pdo, $user);
 
         if ($method === 'GET') {
-            $rows = $pdo->query('SELECT * FROM purchases ORDER BY created_at DESC, id DESC LIMIT 100')->fetchAll();
+            $stmt = $pdo->prepare('SELECT * FROM purchases WHERE company_id = ? ORDER BY created_at DESC, id DESC LIMIT 100');
+            $stmt->execute([$cid]);
+            $rows = $stmt->fetchAll();
             $itemStmt = $pdo->prepare('SELECT * FROM purchase_items WHERE purchase_id = ?');
             $purchases = [];
             foreach ($rows as $p) {
@@ -634,11 +835,11 @@ try {
             $supplierId = !empty($body['supplierId']) ? (int) $body['supplierId'] : null;
             $supplierName = 'Direct Stock Receipt';
             if ($supplierId) {
-                $sStmt = $pdo->prepare('SELECT name FROM suppliers WHERE id = ?');
-                $sStmt->execute([$supplierId]);
+                $sStmt = $pdo->prepare('SELECT name FROM suppliers WHERE id = ? AND company_id = ?');
+                $sStmt->execute([$supplierId, $cid]);
                 $sName = $sStmt->fetchColumn();
                 if (!$sName) {
-                    json_out(['error' => 'Supplier not found.'], 400);
+                    json_out(['error' => 'Supplier not found in this company.'], 400);
                 }
                 $supplierName = (string) $sName;
             }
@@ -646,13 +847,15 @@ try {
 
             $pdo->beginTransaction();
             try {
-                $maxId = (int) $pdo->query('SELECT COALESCE(MAX(id), 0) FROM purchases')->fetchColumn();
-                $ref = strtoupper(trim((string) ($body['referenceNumber'] ?? ''))) ?: 'PO-' . gmdate('Y') . '-' . str_pad((string) ($maxId + 1), 4, '0', STR_PAD_LEFT);
+                $cntStmt = $pdo->prepare('SELECT COUNT(*) FROM purchases WHERE company_id = ?');
+                $cntStmt->execute([$cid]);
+                $seq = (int) $cntStmt->fetchColumn() + 1;
+                $ref = strtoupper(trim((string) ($body['referenceNumber'] ?? ''))) ?: 'PO-' . gmdate('Y') . '-' . str_pad((string) $seq, 4, '0', STR_PAD_LEFT);
                 $notes = trim((string) ($body['notes'] ?? ''));
 
                 $totalCost = 0.0;
                 $lines = [];
-                $lockStmt = $pdo->prepare('SELECT * FROM products WHERE id = ? FOR UPDATE');
+                $lockStmt = $pdo->prepare('SELECT * FROM products WHERE id = ? AND company_id = ? FOR UPDATE');
                 foreach ($itemsIn as $it) {
                     $pid = (int) ($it['productId'] ?? 0);
                     $qty = (int) ($it['quantity'] ?? 0);
@@ -660,10 +863,10 @@ try {
                     if ($pid <= 0 || $qty <= 0) {
                         throw new RuntimeException('Invalid product or quantity.');
                     }
-                    $lockStmt->execute([$pid]);
+                    $lockStmt->execute([$pid, $cid]);
                     $prod = $lockStmt->fetch();
                     if (!$prod) {
-                        throw new RuntimeException("Product #{$pid} not found.");
+                        throw new RuntimeException("Product #{$pid} not found in this company.");
                     }
                     $lineTotal = round($qty * $uCost, 2);
                     $totalCost += $lineTotal;
@@ -679,26 +882,26 @@ try {
                 }
 
                 $pdo->prepare(
-                    'INSERT INTO purchases (reference_number, supplier_id, supplier_name, total_cost, notes, created_by, created_by_name, created_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-                )->execute([$ref, $supplierId, $supplierName, round($totalCost, 2), $notes, $user['id'], $user['fullName'], $now]);
+                    'INSERT INTO purchases (company_id, reference_number, supplier_id, supplier_name, total_cost, notes, created_by, created_by_name, created_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                )->execute([$cid, $ref, $supplierId, $supplierName, round($totalCost, 2), $notes, $user['id'], $user['fullName'], $now]);
                 $purId = (int) $pdo->lastInsertId();
 
                 $insItem = $pdo->prepare('INSERT INTO purchase_items (purchase_id, product_id, product_name, sku, quantity, unit_cost, line_total) VALUES (?, ?, ?, ?, ?, ?, ?)');
-                $updProd = $pdo->prepare('UPDATE products SET quantity = quantity + ?, cost_price = ?, updated_at = ? WHERE id = ?');
+                $updProd = $pdo->prepare('UPDATE products SET quantity = quantity + ?, cost_price = ?, updated_at = ? WHERE id = ? AND company_id = ?');
                 $insMov = $pdo->prepare(
-                    'INSERT INTO stock_movements (product_id, product_name, sku, movement_type, quantity_change, previous_qty, new_qty, reference, note, user_id, user_name, created_at)
-                     VALUES (?, ?, ?, "purchase", ?, ?, ?, ?, ?, ?, ?, ?)'
+                    'INSERT INTO stock_movements (company_id, product_id, product_name, sku, movement_type, quantity_change, previous_qty, new_qty, reference, note, user_id, user_name, created_at)
+                     VALUES (?, ?, ?, ?, "purchase", ?, ?, ?, ?, ?, ?, ?, ?)'
                 );
 
                 foreach ($lines as $l) {
                     $newQty = $l['prevQty'] + $l['qty'];
                     $insItem->execute([$purId, $l['productId'], $l['name'], $l['sku'], $l['qty'], $l['unitCost'], $l['lineTotal']]);
-                    $updProd->execute([$l['qty'], $l['unitCost'], $now, $l['productId']]);
-                    $insMov->execute([$l['productId'], $l['name'], $l['sku'], $l['qty'], $l['prevQty'], $newQty, $ref, "Received from {$supplierName}", $user['id'], $user['fullName'], $now]);
+                    $updProd->execute([$l['qty'], $l['unitCost'], $now, $l['productId'], $cid]);
+                    $insMov->execute([$cid, $l['productId'], $l['name'], $l['sku'], $l['qty'], $l['prevQty'], $newQty, $ref, "Received from {$supplierName}", $user['id'], $user['fullName'], $now]);
                 }
 
-                log_activity($pdo, $user, 'Record Purchase', 'purchase', $ref, "Received stock from {$supplierName}");
+                log_activity($pdo, $cid, $user, 'Record Purchase', 'purchase', $ref, "Received stock from {$supplierName}");
                 $pdo->commit();
                 json_out(['purchase' => ['id' => $purId, 'referenceNumber' => $ref]], 201);
             } catch (Throwable $e) {
@@ -710,19 +913,22 @@ try {
         }
     }
 
-    // Suppliers (Admin only)
+    // Suppliers (Company Admin or Master)
     if ($parts[0] === 'suppliers') {
-        require_admin($user);
+        require_admin_or_master($user);
+        $cid = resolve_company_scope($pdo, $user);
 
         if ($method === 'GET' && count($parts) === 1) {
-            $rows = $pdo->query(
+            $stmt = $pdo->prepare(
                 'SELECT s.*, COUNT(p.id) AS product_count
                  FROM suppliers s
-                 LEFT JOIN products p ON p.supplier_id = s.id
+                 LEFT JOIN products p ON p.supplier_id = s.id AND p.company_id = s.company_id
+                 WHERE s.company_id = ?
                  GROUP BY s.id
                  ORDER BY s.name ASC'
-            )->fetchAll();
-            json_out(['suppliers' => array_map('map_supplier', $rows)]);
+            );
+            $stmt->execute([$cid]);
+            json_out(['suppliers' => array_map('map_supplier', $stmt->fetchAll())]);
         }
 
         if ($method === 'POST' && count($parts) === 1) {
@@ -731,20 +937,20 @@ try {
             if (!$name) {
                 json_out(['error' => 'Supplier name is required.'], 400);
             }
-            $now = now_mysql();
             $pdo->prepare(
-                'INSERT INTO suppliers (name, contact_person, phone, email, address, notes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+                'INSERT INTO suppliers (company_id, name, contact_person, phone, email, address, notes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
             )->execute([
+                $cid,
                 $name,
                 trim((string) ($body['contactPerson'] ?? '')),
                 trim((string) ($body['phone'] ?? '')),
                 trim((string) ($body['email'] ?? '')),
                 trim((string) ($body['address'] ?? '')),
                 trim((string) ($body['notes'] ?? '')),
-                $now,
+                now_mysql(),
             ]);
             $id = (int) $pdo->lastInsertId();
-            log_activity($pdo, $user, 'Create Supplier', 'supplier', $id, "Added supplier {$name}");
+            log_activity($pdo, $cid, $user, 'Create Supplier', 'supplier', $id, "Added supplier {$name}");
             json_out(['ok' => true, 'id' => $id], 201);
         }
 
@@ -757,7 +963,7 @@ try {
                     json_out(['error' => 'Supplier name is required.'], 400);
                 }
                 $pdo->prepare(
-                    'UPDATE suppliers SET name=?, contact_person=?, phone=?, email=?, address=?, notes=? WHERE id=?'
+                    'UPDATE suppliers SET name=?, contact_person=?, phone=?, email=?, address=?, notes=? WHERE id=? AND company_id=?'
                 )->execute([
                     $name,
                     trim((string) ($body['contactPerson'] ?? '')),
@@ -766,25 +972,53 @@ try {
                     trim((string) ($body['address'] ?? '')),
                     trim((string) ($body['notes'] ?? '')),
                     $id,
+                    $cid,
                 ]);
-                log_activity($pdo, $user, 'Update Supplier', 'supplier', $id, "Updated supplier {$name}");
+                log_activity($pdo, $cid, $user, 'Update Supplier', 'supplier', $id, "Updated supplier {$name}");
                 json_out(['ok' => true]);
             }
             if ($method === 'DELETE') {
-                $pdo->prepare('DELETE FROM suppliers WHERE id = ?')->execute([$id]);
-                log_activity($pdo, $user, 'Delete Supplier', 'supplier', $id, "Deleted supplier #{$id}");
+                $pdo->prepare('DELETE FROM suppliers WHERE id = ? AND company_id = ?')->execute([$id, $cid]);
+                log_activity($pdo, $cid, $user, 'Delete Supplier', 'supplier', $id, "Deleted supplier #{$id}");
                 json_out(['ok' => true]);
             }
         }
     }
 
-    // Users (Admin only)
+    // Users (Company Admin manages own company; Master Admin manages any company + master accounts)
     if ($parts[0] === 'users') {
-        require_admin($user);
+        require_admin_or_master($user);
 
         if ($method === 'GET' && count($parts) === 1) {
-            $rows = $pdo->query('SELECT * FROM users ORDER BY role ASC, full_name ASC')->fetchAll();
-            json_out(['users' => array_map('map_user', $rows)]);
+            if (is_master($user)) {
+                $filterCid = isset($_GET['companyId']) && $_GET['companyId'] !== '' && $_GET['companyId'] !== 'all'
+                    ? (int) $_GET['companyId']
+                    : null;
+                if ($filterCid !== null) {
+                    $stmt = $pdo->prepare(
+                        'SELECT u.*, c.name AS company_name, c.code AS company_code
+                         FROM users u LEFT JOIN companies c ON c.id = u.company_id
+                         WHERE u.company_id = ? ORDER BY u.role ASC, u.full_name ASC'
+                    );
+                    $stmt->execute([$filterCid]);
+                } else {
+                    $stmt = $pdo->query(
+                        'SELECT u.*, c.name AS company_name, c.code AS company_code
+                         FROM users u LEFT JOIN companies c ON c.id = u.company_id
+                         ORDER BY u.role ASC, c.name ASC, u.full_name ASC'
+                    );
+                }
+                json_out(['users' => array_map('map_user', $stmt->fetchAll())]);
+            } else {
+                $cid = (int) $user['companyId'];
+                $stmt = $pdo->prepare(
+                    'SELECT u.*, c.name AS company_name, c.code AS company_code
+                     FROM users u LEFT JOIN companies c ON c.id = u.company_id
+                     WHERE u.company_id = ? ORDER BY u.role ASC, u.full_name ASC'
+                );
+                $stmt->execute([$cid]);
+                json_out(['users' => array_map('map_user', $stmt->fetchAll())]);
+            }
         }
 
         if ($method === 'POST' && count($parts) === 1) {
@@ -792,7 +1026,19 @@ try {
             $uname = strtolower(trim((string) ($body['username'] ?? '')));
             $fullName = trim((string) ($body['fullName'] ?? ''));
             $pw = (string) ($body['password'] ?? '');
-            $role = ($body['role'] ?? 'cashier') === 'administrator' ? 'administrator' : 'cashier';
+            $reqRole = (string) ($body['role'] ?? 'cashier');
+
+            if (is_master($user)) {
+                $role = in_array($reqRole, ['master_admin', 'administrator', 'cashier'], true) ? $reqRole : 'cashier';
+                $targetCid = $role === 'master_admin' ? null : (!empty($body['companyId']) ? (int) $body['companyId'] : resolve_company_scope($pdo, $user));
+            } else {
+                if ($reqRole === 'master_admin') {
+                    json_out(['error' => 'Only a Master Administrator can create Master accounts.'], 403);
+                }
+                $role = $reqRole === 'administrator' ? 'administrator' : 'cashier';
+                $targetCid = (int) $user['companyId'];
+            }
+
             if (!$uname || !$fullName || strlen($pw) < 4) {
                 json_out(['error' => 'Username, full name, and password (min 4 chars) required.'], 400);
             }
@@ -801,52 +1047,77 @@ try {
             if ($dup->fetch()) {
                 json_out(['error' => "Username \"{$uname}\" is already taken."], 409);
             }
+
             $pdo->prepare(
-                'INSERT INTO users (username, full_name, email, password_hash, role, active, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)'
-            )->execute([$uname, $fullName, trim((string) ($body['email'] ?? '')), password_hash($pw, PASSWORD_DEFAULT), $role, now_mysql()]);
+                'INSERT INTO users (company_id, username, full_name, email, password_hash, role, active, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?)'
+            )->execute([$targetCid, $uname, $fullName, trim((string) ($body['email'] ?? '')), password_hash($pw, PASSWORD_DEFAULT), $role, now_mysql()]);
             $newId = (int) $pdo->lastInsertId();
-            log_activity($pdo, $user, 'Create User', 'user', $newId, "Created {$role} account {$uname}");
+            log_activity($pdo, $targetCid, $user, 'Create User', 'user', $newId, "Created {$role} account {$uname}");
             json_out(['ok' => true, 'id' => $newId], 201);
         }
 
         if (count($parts) === 2 && is_numeric($parts[1])) {
             $id = (int) $parts[1];
+            $stmt = $pdo->prepare('SELECT * FROM users WHERE id = ?');
+            $stmt->execute([$id]);
+            $existing = $stmt->fetch();
+            if (!$existing) {
+                json_out(['error' => 'User not found.'], 404);
+            }
+            if (!is_master($user) && ((int) $existing['company_id'] !== (int) $user['companyId'] || $existing['role'] === 'master_admin')) {
+                json_out(['error' => 'Access denied for this user account.'], 403);
+            }
+
             if ($method === 'PUT') {
                 $body = get_json_body();
-                $stmt = $pdo->prepare('SELECT * FROM users WHERE id = ?');
-                $stmt->execute([$id]);
-                $existing = $stmt->fetch();
-                if (!$existing) {
-                    json_out(['error' => 'User not found.'], 404);
-                }
                 $fullName = trim((string) ($body['fullName'] ?? $existing['full_name']));
                 $email = trim((string) ($body['email'] ?? $existing['email']));
-                $role = in_array($body['role'] ?? '', ['administrator', 'cashier'], true) ? $body['role'] : $existing['role'];
+                $reqRole = (string) ($body['role'] ?? $existing['role']);
+
+                if (is_master($user)) {
+                    $role = in_array($reqRole, ['master_admin', 'administrator', 'cashier'], true) ? $reqRole : $existing['role'];
+                    $targetCid = $role === 'master_admin'
+                        ? null
+                        : (array_key_exists('companyId', $body) && $body['companyId'] ? (int) $body['companyId'] : ($existing['company_id'] !== null ? (int) $existing['company_id'] : resolve_company_scope($pdo, $user)));
+                } else {
+                    if ($reqRole === 'master_admin') {
+                        json_out(['error' => 'Cannot assign Master Administrator role.'], 403);
+                    }
+                    $role = $reqRole === 'administrator' ? 'administrator' : 'cashier';
+                    $targetCid = (int) $user['companyId'];
+                }
+
                 $active = isset($body['active']) ? ((bool) $body['active'] ? 1 : 0) : (int) $existing['active'];
-                if ($id === $user['id'] && (!$active || $role !== 'administrator')) {
-                    json_out(['error' => 'Cannot deactivate or demote your own account.'], 400);
+                if ($id === $user['id'] && (!$active || $role !== $user['role'])) {
+                    json_out(['error' => 'Cannot deactivate or demote your own active account.'], 400);
                 }
                 $pwHash = !empty($body['password']) ? password_hash((string) $body['password'], PASSWORD_DEFAULT) : $existing['password_hash'];
-                $pdo->prepare('UPDATE users SET full_name=?, email=?, role=?, active=?, password_hash=? WHERE id=?')
-                    ->execute([$fullName, $email, $role, $active, $pwHash, $id]);
-                log_activity($pdo, $user, 'Update User', 'user', $id, "Updated {$existing['username']}");
+                $pdo->prepare('UPDATE users SET company_id=?, full_name=?, email=?, role=?, active=?, password_hash=? WHERE id=?')
+                    ->execute([$targetCid, $fullName, $email, $role, $active, $pwHash, $id]);
+                log_activity($pdo, $targetCid, $user, 'Update User', 'user', $id, "Updated {$existing['username']}");
                 json_out(['ok' => true]);
             }
+
             if ($method === 'DELETE') {
                 if ($id === $user['id']) {
                     json_out(['error' => 'Cannot delete your own active account.'], 400);
                 }
                 $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$id]);
-                log_activity($pdo, $user, 'Delete User', 'user', $id, "Deleted user #{$id}");
+                log_activity($pdo, $existing['company_id'] !== null ? (int) $existing['company_id'] : null, $user, 'Delete User', 'user', $id, "Deleted user {$existing['username']}");
                 json_out(['ok' => true]);
             }
         }
     }
 
-    // History
+    // History (Company-scoped)
     if ($route === 'history' && $method === 'GET') {
-        $movs = $pdo->query('SELECT * FROM stock_movements ORDER BY created_at DESC, id DESC LIMIT 200')->fetchAll();
-        $acts = $pdo->query('SELECT * FROM activity_logs ORDER BY created_at DESC, id DESC LIMIT 200')->fetchAll();
+        $cid = resolve_company_scope($pdo, $user);
+
+        $movStmt = $pdo->prepare('SELECT * FROM stock_movements WHERE company_id = ? ORDER BY created_at DESC, id DESC LIMIT 200');
+        $movStmt->execute([$cid]);
+        $actStmt = $pdo->prepare('SELECT * FROM activity_logs WHERE company_id = ? ORDER BY created_at DESC, id DESC LIMIT 200');
+        $actStmt->execute([$cid]);
+
         json_out([
             'movements' => array_map(fn($m) => [
                 'id' => (int) $m['id'],
@@ -862,7 +1133,7 @@ try {
                 'userId' => $m['user_id'] !== null ? (int) $m['user_id'] : null,
                 'userName' => (string) $m['user_name'],
                 'createdAt' => str_replace(' ', 'T', (string) $m['created_at']) . 'Z',
-            ], $movs),
+            ], $movStmt->fetchAll()),
             'activities' => array_map(fn($a) => [
                 'id' => (int) $a['id'],
                 'userId' => $a['user_id'] !== null ? (int) $a['user_id'] : null,
@@ -873,31 +1144,38 @@ try {
                 'entityId' => (string) ($a['entity_id'] ?? ''),
                 'details' => (string) ($a['details'] ?? ''),
                 'createdAt' => str_replace(' ', 'T', (string) $a['created_at']) . 'Z',
-            ], $acts),
+            ], $actStmt->fetchAll()),
         ]);
     }
 
-    // Backup & Restore (Admin only)
+    // Backup & Restore (Company-scoped for Company Admin or selected Company for Master Admin)
     if ($route === 'backup/export' && $method === 'GET') {
-        require_admin($user);
+        require_admin_or_master($user);
+        $cid = resolve_company_scope($pdo, $user);
         $format = strtolower((string) ($_GET['format'] ?? 'json'));
+
+        $qByCid = function (string $sql) use ($pdo, $cid): array {
+            $st = $pdo->prepare($sql);
+            $st->execute([$cid]);
+            return $st->fetchAll();
+        };
+
         $tables = [
-            'suppliers' => $pdo->query('SELECT * FROM suppliers ORDER BY id ASC')->fetchAll(),
-            'products' => $pdo->query('SELECT * FROM products ORDER BY id ASC')->fetchAll(),
-            'sales' => $pdo->query('SELECT * FROM sales ORDER BY id ASC')->fetchAll(),
-            'saleItems' => $pdo->query('SELECT * FROM sale_items ORDER BY id ASC')->fetchAll(),
-            'purchases' => $pdo->query('SELECT * FROM purchases ORDER BY id ASC')->fetchAll(),
-            'purchaseItems' => $pdo->query('SELECT * FROM purchase_items ORDER BY id ASC')->fetchAll(),
-            'stockMovements' => $pdo->query('SELECT * FROM stock_movements ORDER BY id ASC')->fetchAll(),
-            'activityLogs' => $pdo->query('SELECT * FROM activity_logs ORDER BY id ASC')->fetchAll(),
-            'users' => $pdo->query('SELECT id, username, full_name, email, password_hash, role, active, created_at FROM users ORDER BY id ASC')->fetchAll(),
+            'suppliers' => $qByCid('SELECT * FROM suppliers WHERE company_id = ? ORDER BY id ASC'),
+            'products' => $qByCid('SELECT * FROM products WHERE company_id = ? ORDER BY id ASC'),
+            'sales' => $qByCid('SELECT * FROM sales WHERE company_id = ? ORDER BY id ASC'),
+            'saleItems' => $qByCid('SELECT si.* FROM sale_items si JOIN sales s ON s.id = si.sale_id WHERE s.company_id = ? ORDER BY si.id ASC'),
+            'purchases' => $qByCid('SELECT * FROM purchases WHERE company_id = ? ORDER BY id ASC'),
+            'purchaseItems' => $qByCid('SELECT pi.* FROM purchase_items pi JOIN purchases p ON p.id = pi.purchase_id WHERE p.company_id = ? ORDER BY pi.id ASC'),
+            'stockMovements' => $qByCid('SELECT * FROM stock_movements WHERE company_id = ? ORDER BY id ASC'),
+            'activityLogs' => $qByCid('SELECT * FROM activity_logs WHERE company_id = ? ORDER BY id ASC'),
         ];
 
-        log_activity($pdo, $user, 'Export Backup', 'backup', strtoupper($format), 'Exported backup snapshot');
+        log_activity($pdo, $cid, $user, 'Export Backup', 'backup', strtoupper($format), "Exported company #{$cid} backup");
 
         if ($format === 'sql') {
             header('Content-Type: application/sql; charset=utf-8');
-            $out = ["-- StockLedger MySQL Backup", "-- Exported at: " . gmdate('c'), ""];
+            $out = ["-- StockLedger Company #{$cid} SQL Backup", "-- Exported at: " . gmdate('c'), ""];
             $sqlMap = [
                 'suppliers' => $tables['suppliers'],
                 'products' => $tables['products'],
@@ -922,7 +1200,8 @@ try {
         }
 
         json_out([
-            'version' => 1,
+            'version' => 2,
+            'companyId' => $cid,
             'exportedAt' => gmdate('c'),
             'exportedBy' => $user['fullName'],
             'data' => $tables,
@@ -930,7 +1209,8 @@ try {
     }
 
     if ($route === 'backup/restore' && $method === 'POST') {
-        require_admin($user);
+        require_admin_or_master($user);
+        $cid = resolve_company_scope($pdo, $user);
         $body = get_json_body();
         $data = $body['data'] ?? null;
         if (!is_array($data) || !isset($data['products'], $data['suppliers'])) {
@@ -939,48 +1219,66 @@ try {
 
         $pdo->beginTransaction();
         try {
-            $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
-            foreach (['sale_items', 'sales', 'purchase_items', 'purchases', 'stock_movements', 'activity_logs', 'products', 'suppliers'] as $t) {
-                $pdo->exec("DELETE FROM {$t}");
-            }
+            $pdo->prepare('DELETE si FROM sale_items si JOIN sales s ON s.id = si.sale_id WHERE s.company_id = ?')->execute([$cid]);
+            $pdo->prepare('DELETE FROM sales WHERE company_id = ?')->execute([$cid]);
+            $pdo->prepare('DELETE pi FROM purchase_items pi JOIN purchases p ON p.id = pi.purchase_id WHERE p.company_id = ?')->execute([$cid]);
+            $pdo->prepare('DELETE FROM purchases WHERE company_id = ?')->execute([$cid]);
+            $pdo->prepare('DELETE FROM stock_movements WHERE company_id = ?')->execute([$cid]);
+            $pdo->prepare('DELETE FROM activity_logs WHERE company_id = ?')->execute([$cid]);
+            $pdo->prepare('DELETE FROM products WHERE company_id = ?')->execute([$cid]);
+            $pdo->prepare('DELETE FROM suppliers WHERE company_id = ?')->execute([$cid]);
 
-            $insSup = $pdo->prepare('INSERT INTO suppliers (id, name, contact_person, phone, email, address, notes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+            $supMap = [];
+            $insSup = $pdo->prepare('INSERT INTO suppliers (company_id, name, contact_person, phone, email, address, notes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
             foreach ($data['suppliers'] as $s) {
-                $insSup->execute([(int) $s['id'], $s['name'], $s['contact_person'] ?? '', $s['phone'] ?? '', $s['email'] ?? '', $s['address'] ?? '', $s['notes'] ?? '', substr(str_replace('T', ' ', (string) ($s['created_at'] ?? now_mysql())), 0, 19)]);
+                $insSup->execute([$cid, $s['name'], $s['contact_person'] ?? '', $s['phone'] ?? '', $s['email'] ?? '', $s['address'] ?? '', $s['notes'] ?? '', now_mysql()]);
+                $supMap[$s['id']] = (int) $pdo->lastInsertId();
             }
 
-            $insProd = $pdo->prepare('INSERT INTO products (id, sku, name, category, unit, cost_price, sale_price, quantity, min_stock, supplier_id, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+            $prodMap = [];
+            $insProd = $pdo->prepare('INSERT INTO products (company_id, sku, name, category, unit, cost_price, sale_price, quantity, min_stock, supplier_id, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
             foreach ($data['products'] as $p) {
-                $insProd->execute([(int) $p['id'], $p['sku'], $p['name'], $p['category'] ?? 'General', $p['unit'] ?? 'unit', (float) ($p['cost_price'] ?? 0), (float) ($p['sale_price'] ?? 0), (int) ($p['quantity'] ?? 0), (int) ($p['min_stock'] ?? 5), $p['supplier_id'] ?? null, substr(str_replace('T', ' ', (string) ($p['updated_at'] ?? now_mysql())), 0, 19), substr(str_replace('T', ' ', (string) ($p['created_at'] ?? now_mysql())), 0, 19)]);
+                $mappedSup = isset($p['supplier_id']) && isset($supMap[$p['supplier_id']]) ? $supMap[$p['supplier_id']] : null;
+                $insProd->execute([$cid, $p['sku'], $p['name'], $p['category'] ?? 'General', $p['unit'] ?? 'unit', (float) ($p['cost_price'] ?? 0), (float) ($p['sale_price'] ?? 0), (int) ($p['quantity'] ?? 0), (int) ($p['min_stock'] ?? 5), $mappedSup, now_mysql(), now_mysql()]);
+                $prodMap[$p['id']] = (int) $pdo->lastInsertId();
             }
 
-            $insSale = $pdo->prepare('INSERT INTO sales (id, invoice_number, customer_name, customer_phone, payment_method, subtotal, discount, total, notes, created_by, created_by_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+            $saleMap = [];
+            $insSale = $pdo->prepare('INSERT INTO sales (company_id, invoice_number, customer_name, customer_phone, payment_method, subtotal, discount, total, notes, created_by, created_by_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
             foreach ($data['sales'] ?? [] as $s) {
-                $insSale->execute([(int) $s['id'], $s['invoice_number'], $s['customer_name'], $s['customer_phone'] ?? '', $s['payment_method'] ?? 'Cash', (float) $s['subtotal'], (float) $s['discount'], (float) $s['total'], $s['notes'] ?? '', $s['created_by'] ?? null, $s['created_by_name'] ?? 'System', substr(str_replace('T', ' ', (string) ($s['created_at'] ?? now_mysql())), 0, 19)]);
+                $insSale->execute([$cid, $s['invoice_number'], $s['customer_name'], $s['customer_phone'] ?? '', $s['payment_method'] ?? 'Cash', (float) $s['subtotal'], (float) $s['discount'], (float) $s['total'], $s['notes'] ?? '', $user['id'], $s['created_by_name'] ?? $user['fullName'], now_mysql()]);
+                $saleMap[$s['id']] = (int) $pdo->lastInsertId();
             }
 
-            $insSaleItem = $pdo->prepare('INSERT INTO sale_items (id, sale_id, product_id, product_name, sku, quantity, unit_price, line_total) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+            $insSaleItem = $pdo->prepare('INSERT INTO sale_items (sale_id, product_id, product_name, sku, quantity, unit_price, line_total) VALUES (?, ?, ?, ?, ?, ?, ?)');
             foreach ($data['saleItems'] ?? [] as $it) {
-                $insSaleItem->execute([(int) $it['id'], (int) $it['sale_id'], $it['product_id'] ?? null, $it['product_name'], $it['sku'], (int) $it['quantity'], (float) $it['unit_price'], (float) $it['line_total']]);
+                if (!isset($saleMap[$it['sale_id']])) continue;
+                $mappedProd = isset($it['product_id']) && isset($prodMap[$it['product_id']]) ? $prodMap[$it['product_id']] : null;
+                $insSaleItem->execute([$saleMap[$it['sale_id']], $mappedProd, $it['product_name'], $it['sku'], (int) $it['quantity'], (float) $it['unit_price'], (float) $it['line_total']]);
             }
 
-            $insPur = $pdo->prepare('INSERT INTO purchases (id, reference_number, supplier_id, supplier_name, total_cost, notes, created_by, created_by_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+            $purMap = [];
+            $insPur = $pdo->prepare('INSERT INTO purchases (company_id, reference_number, supplier_id, supplier_name, total_cost, notes, created_by, created_by_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
             foreach ($data['purchases'] ?? [] as $p) {
-                $insPur->execute([(int) $p['id'], $p['reference_number'], $p['supplier_id'] ?? null, $p['supplier_name'], (float) $p['total_cost'], $p['notes'] ?? '', $p['created_by'] ?? null, $p['created_by_name'] ?? 'System', substr(str_replace('T', ' ', (string) ($p['created_at'] ?? now_mysql())), 0, 19)]);
+                $mappedSup = isset($p['supplier_id']) && isset($supMap[$p['supplier_id']]) ? $supMap[$p['supplier_id']] : null;
+                $insPur->execute([$cid, $p['reference_number'], $mappedSup, $p['supplier_name'], (float) $p['total_cost'], $p['notes'] ?? '', $user['id'], $p['created_by_name'] ?? $user['fullName'], now_mysql()]);
+                $purMap[$p['id']] = (int) $pdo->lastInsertId();
             }
 
-            $insPurItem = $pdo->prepare('INSERT INTO purchase_items (id, purchase_id, product_id, product_name, sku, quantity, unit_cost, line_total) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+            $insPurItem = $pdo->prepare('INSERT INTO purchase_items (purchase_id, product_id, product_name, sku, quantity, unit_cost, line_total) VALUES (?, ?, ?, ?, ?, ?, ?)');
             foreach ($data['purchaseItems'] ?? [] as $it) {
-                $insPurItem->execute([(int) $it['id'], (int) $it['purchase_id'], $it['product_id'] ?? null, $it['product_name'], $it['sku'], (int) $it['quantity'], (float) $it['unit_cost'], (float) $it['line_total']]);
+                if (!isset($purMap[$it['purchase_id']])) continue;
+                $mappedProd = isset($it['product_id']) && isset($prodMap[$it['product_id']]) ? $prodMap[$it['product_id']] : null;
+                $insPurItem->execute([$purMap[$it['purchase_id']], $mappedProd, $it['product_name'], $it['sku'], (int) $it['quantity'], (float) $it['unit_cost'], (float) $it['line_total']]);
             }
 
-            $insMov = $pdo->prepare('INSERT INTO stock_movements (id, product_id, product_name, sku, movement_type, quantity_change, previous_qty, new_qty, reference, note, user_id, user_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+            $insMov = $pdo->prepare('INSERT INTO stock_movements (company_id, product_id, product_name, sku, movement_type, quantity_change, previous_qty, new_qty, reference, note, user_id, user_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
             foreach ($data['stockMovements'] ?? [] as $m) {
-                $insMov->execute([(int) $m['id'], $m['product_id'] ?? null, $m['product_name'], $m['sku'], $m['movement_type'], (int) $m['quantity_change'], (int) $m['previous_qty'], (int) $m['new_qty'], $m['reference'] ?? '', $m['note'] ?? '', $m['user_id'] ?? null, $m['user_name'] ?? 'System', substr(str_replace('T', ' ', (string) ($m['created_at'] ?? now_mysql())), 0, 19)]);
+                $mappedProd = isset($m['product_id']) && isset($prodMap[$m['product_id']]) ? $prodMap[$m['product_id']] : null;
+                $insMov->execute([$cid, $mappedProd, $m['product_name'], $m['sku'], $m['movement_type'], (int) $m['quantity_change'], (int) $m['previous_qty'], (int) $m['new_qty'], $m['reference'] ?? '', $m['note'] ?? '', $user['id'], $m['user_name'] ?? $user['fullName'], now_mysql()]);
             }
 
-            $pdo->exec('SET FOREIGN_KEY_CHECKS=1');
-            log_activity($pdo, $user, 'Restore Backup', 'backup', 'JSON', 'Restored snapshot from backup');
+            log_activity($pdo, $cid, $user, 'Restore Backup', 'backup', 'JSON', "Restored company #{$cid} backup");
             $pdo->commit();
 
             json_out([
@@ -993,7 +1291,6 @@ try {
                 ],
             ]);
         } catch (Throwable $e) {
-            $pdo->exec('SET FOREIGN_KEY_CHECKS=1');
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }

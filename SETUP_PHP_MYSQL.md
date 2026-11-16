@@ -33,5 +33,11 @@ define('DB_PASS', '');
 
 ## Default Accounts (Seeded Automatically)
 
-- **Administrator**: `admin` / `admin123`
-- **Cashier**: `cashier` / `cashier123`
+- **Master Administrator (Platform-Wide)**: `master` / `master123` — Manage all companies, suspend/activate workspaces, create company admins, and switch into any company workspace.
+- **Apex Retail & Hardware (`APEX`)**:
+  - **Company Administrator**: `admin` / `admin123`
+  - **Company Cashier**: `cashier` / `cashier123`
+- **BlueWave Pharmacy & Care (`BLUEWAVE`)**:
+  - **Company Administrator**: `blueadmin` / `blue123`
+  - **Company Cashier**: `bluecashier` / `blue123`
+
