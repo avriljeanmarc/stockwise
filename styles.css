@@ -115,6 +115,30 @@ textarea:focus-visible {
   margin: 0 auto;
 }
 
+.login-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.lang-select {
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.lang-select--compact {
+  min-height: 34px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
 .brand-row {
   display: flex;
   align-items: center;

@@ -1541,17 +1541,20 @@ app.delete('/api/users/:id', requireAuth, requireAdminOrMaster, (req: Authentica
   res.json({ ok: true });
 });
 
-// History (Company-scoped)
+// History (Company-scoped; activity logs restricted to Master Admin)
 app.get('/api/history', requireAuth, (req: AuthenticatedRequest, res) => {
   const cid = resolveCompanyScope(req, res);
   if (cid === null) return;
 
+  const isMaster = req.authUser!.role === 'master_admin';
   const movementRows = db
     .prepare(`SELECT * FROM stock_movements WHERE company_id = ? ORDER BY created_at DESC, id DESC LIMIT 200`)
     .all(cid) as Array<Record<string, unknown>>;
-  const activityRows = db
-    .prepare(`SELECT * FROM activity_logs WHERE company_id = ? ORDER BY created_at DESC, id DESC LIMIT 200`)
-    .all(cid) as Array<Record<string, unknown>>;
+  const activityRows = isMaster
+    ? (db
+        .prepare(`SELECT * FROM activity_logs WHERE company_id = ? ORDER BY created_at DESC, id DESC LIMIT 200`)
+        .all(cid) as Array<Record<string, unknown>>)
+    : [];
 
   res.json({
     movements: movementRows.map((m) => ({
@@ -1601,8 +1604,11 @@ app.get('/api/backup/export', requireAuth, requireAdminOrMaster, (req: Authentic
   const saleItems = db.prepare('SELECT si.* FROM sale_items si JOIN sales s ON s.id = si.sale_id WHERE s.company_id = ? ORDER BY si.id ASC').all(cid) as Array<Record<string, unknown>>;
   const purchases = db.prepare('SELECT * FROM purchases WHERE company_id = ? ORDER BY id ASC').all(cid) as Array<Record<string, unknown>>;
   const purchaseItems = db.prepare('SELECT pi.* FROM purchase_items pi JOIN purchases p ON p.id = pi.purchase_id WHERE p.company_id = ? ORDER BY pi.id ASC').all(cid) as Array<Record<string, unknown>>;
+  const isMaster = req.authUser!.role === 'master_admin';
   const stockMovements = db.prepare('SELECT * FROM stock_movements WHERE company_id = ? ORDER BY id ASC').all(cid) as Array<Record<string, unknown>>;
-  const activityLogs = db.prepare('SELECT * FROM activity_logs WHERE company_id = ? ORDER BY id ASC').all(cid) as Array<Record<string, unknown>>;
+  const activityLogs = isMaster
+    ? (db.prepare('SELECT * FROM activity_logs WHERE company_id = ? ORDER BY id ASC').all(cid) as Array<Record<string, unknown>>)
+    : [];
 
   const now = new Date().toISOString();
   logActivity(cid, req.authUser!, 'Export Backup', 'backup', format.toUpperCase(), `Exported company #${cid} ${format.toUpperCase()} backup`, now);
@@ -1624,7 +1630,9 @@ app.get('/api/backup/export', requireAuth, requireAdminOrMaster, (req: Authentic
     dump('purchases', purchases);
     dump('purchase_items', purchaseItems);
     dump('stock_movements', stockMovements);
-    dump('activity_logs', activityLogs);
+    if (isMaster) {
+      dump('activity_logs', activityLogs);
+    }
     res.setHeader('Content-Type', 'application/sql');
     res.send(lines.join('\n'));
     return;
@@ -1635,7 +1643,9 @@ app.get('/api/backup/export', requireAuth, requireAdminOrMaster, (req: Authentic
     companyId: cid,
     exportedAt: now,
     exportedBy: req.authUser!.fullName,
-    data: { suppliers, products, sales, saleItems, purchases, purchaseItems, stockMovements, activityLogs },
+    data: isMaster
+      ? { suppliers, products, sales, saleItems, purchases, purchaseItems, stockMovements, activityLogs }
+      : { suppliers, products, sales, saleItems, purchases, purchaseItems, stockMovements },
   });
 });
 

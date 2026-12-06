@@ -1109,14 +1109,18 @@ try {
         }
     }
 
-    // History (Company-scoped)
+    // History (Company-scoped; activity logs restricted to Master Admin)
     if ($route === 'history' && $method === 'GET') {
         $cid = resolve_company_scope($pdo, $user);
 
         $movStmt = $pdo->prepare('SELECT * FROM stock_movements WHERE company_id = ? ORDER BY created_at DESC, id DESC LIMIT 200');
         $movStmt->execute([$cid]);
-        $actStmt = $pdo->prepare('SELECT * FROM activity_logs WHERE company_id = ? ORDER BY created_at DESC, id DESC LIMIT 200');
-        $actStmt->execute([$cid]);
+        $activityRows = [];
+        if (is_master($user)) {
+            $actStmt = $pdo->prepare('SELECT * FROM activity_logs WHERE company_id = ? ORDER BY created_at DESC, id DESC LIMIT 200');
+            $actStmt->execute([$cid]);
+            $activityRows = $actStmt->fetchAll();
+        }
 
         json_out([
             'movements' => array_map(fn($m) => [
@@ -1144,7 +1148,7 @@ try {
                 'entityId' => (string) ($a['entity_id'] ?? ''),
                 'details' => (string) ($a['details'] ?? ''),
                 'createdAt' => str_replace(' ', 'T', (string) $a['created_at']) . 'Z',
-            ], $actStmt->fetchAll()),
+            ], $activityRows),
         ]);
     }
 
@@ -1168,8 +1172,10 @@ try {
             'purchases' => $qByCid('SELECT * FROM purchases WHERE company_id = ? ORDER BY id ASC'),
             'purchaseItems' => $qByCid('SELECT pi.* FROM purchase_items pi JOIN purchases p ON p.id = pi.purchase_id WHERE p.company_id = ? ORDER BY pi.id ASC'),
             'stockMovements' => $qByCid('SELECT * FROM stock_movements WHERE company_id = ? ORDER BY id ASC'),
-            'activityLogs' => $qByCid('SELECT * FROM activity_logs WHERE company_id = ? ORDER BY id ASC'),
         ];
+        if (is_master($user)) {
+            $tables['activityLogs'] = $qByCid('SELECT * FROM activity_logs WHERE company_id = ? ORDER BY id ASC');
+        }
 
         log_activity($pdo, $cid, $user, 'Export Backup', 'backup', strtoupper($format), "Exported company #{$cid} backup");
 
@@ -1184,8 +1190,10 @@ try {
                 'purchases' => $tables['purchases'],
                 'purchase_items' => $tables['purchaseItems'],
                 'stock_movements' => $tables['stockMovements'],
-                'activity_logs' => $tables['activityLogs'],
             ];
+            if (is_master($user)) {
+                $sqlMap['activity_logs'] = $tables['activityLogs'];
+            }
             foreach ($sqlMap as $tbl => $rows) {
                 if (!$rows) continue;
                 $cols = array_keys($rows[0]);

@@ -1,6 +1,6 @@
 # Running StockLedger with PHP & MySQL
 
-This project includes a complete **PHP 8+ & MySQL** backend (`schema.sql`, `config.php`, `api.php`, `.htaccess`) paired with the vanilla **HTML, CSS, and JavaScript** frontend (`index.html`, `styles.css`, `app.js`).
+This project includes a complete **PHP 8+ & MySQL** backend (`schema.sql`, `config.php`, `api.php`, `.htaccess`) paired with the vanilla **HTML, CSS, and JavaScript** frontend (`index.html`, `styles.css`, `i18n.js`, `app.js`).
 
 ## 1. Create the MySQL Database
 
@@ -24,7 +24,7 @@ define('DB_PASS', '');
 
 ## 3. Run Locally
 
-- **XAMPP / WAMP / Laragon / Apache**: Copy all project files (`index.html`, `styles.css`, `app.js`, `api.php`, `config.php`, `.htaccess`) into your web root (e.g. `htdocs/stockledger/`) and visit `http://localhost/stockledger/`.
+- **XAMPP / WAMP / Laragon / Apache**: Copy all project files (`index.html`, `styles.css`, `i18n.js`, `app.js`, `api.php`, `config.php`, `.htaccess`) into your web root (e.g. `htdocs/stockledger/`) and visit `http://localhost/stockledger/`.
 - **PHP Built-in Server**:
   ```bash
   php -S localhost:8000

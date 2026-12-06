@@ -1,3 +1,5 @@
+import { SUPPORTED_LANGS, detectInitialLang, saveLang, getLocale, translate } from './i18n.js';
+
 (function () {
   'use strict';
 
@@ -34,30 +36,22 @@
   };
 
   const NAV_ITEMS = [
-    { id: 'companies', label: 'Companies', shortLabel: 'Companies', masterOnly: true, adminOnly: false, icon: 'companies' },
-    { id: 'dashboard', label: 'Dashboard', shortLabel: 'Home', masterOnly: false, adminOnly: false, icon: 'dashboard' },
-    { id: 'inventory', label: 'Inventory', shortLabel: 'Stock', masterOnly: false, adminOnly: false, icon: 'inventory' },
-    { id: 'sales', label: 'Sales & Invoices', shortLabel: 'Sales', masterOnly: false, adminOnly: false, icon: 'sales' },
-    { id: 'purchases', label: 'Purchases', shortLabel: 'Receive', masterOnly: false, adminOnly: true, icon: 'purchases' },
-    { id: 'suppliers', label: 'Suppliers', shortLabel: 'Suppliers', masterOnly: false, adminOnly: true, icon: 'suppliers' },
-    { id: 'users', label: 'Users', shortLabel: 'Users', masterOnly: false, adminOnly: true, icon: 'users' },
-    { id: 'history', label: 'History', shortLabel: 'History', masterOnly: false, adminOnly: false, icon: 'history' },
-    { id: 'backup', label: 'Backup & Restore', shortLabel: 'Backup', masterOnly: false, adminOnly: true, icon: 'backup' },
+    { id: 'companies', labelKey: 'nav.companies', shortLabelKey: 'nav.companiesShort', masterOnly: true, adminOnly: false, icon: 'companies' },
+    { id: 'dashboard', labelKey: 'nav.dashboard', shortLabelKey: 'nav.dashboardShort', masterOnly: false, adminOnly: false, icon: 'dashboard' },
+    { id: 'inventory', labelKey: 'nav.inventory', shortLabelKey: 'nav.inventoryShort', masterOnly: false, adminOnly: false, icon: 'inventory' },
+    { id: 'sales', labelKey: 'nav.sales', shortLabelKey: 'nav.salesShort', masterOnly: false, adminOnly: false, icon: 'sales' },
+    { id: 'purchases', labelKey: 'nav.purchases', shortLabelKey: 'nav.purchasesShort', masterOnly: false, adminOnly: true, icon: 'purchases' },
+    { id: 'suppliers', labelKey: 'nav.suppliers', shortLabelKey: 'nav.suppliersShort', masterOnly: false, adminOnly: true, icon: 'suppliers' },
+    { id: 'users', labelKey: 'nav.users', shortLabelKey: 'nav.usersShort', masterOnly: false, adminOnly: true, icon: 'users' },
+    { id: 'history', labelKey: 'nav.history', shortLabelKey: 'nav.historyShort', masterOnly: false, adminOnly: false, icon: 'history' },
+    { id: 'backup', labelKey: 'nav.backup', shortLabelKey: 'nav.backupShort', masterOnly: false, adminOnly: true, icon: 'backup' },
   ];
 
-  const PERMISSION_MATRIX = [
-    { feature: 'Create / suspend companies', master: true, admin: false, cashier: false },
-    { feature: 'Switch across company data', master: true, admin: false, cashier: false },
-    { feature: 'View own company inventory', master: true, admin: true, cashier: true },
-    { feature: 'Add / edit products & prices', master: true, admin: true, cashier: false },
-    { feature: 'Make sales & invoices', master: true, admin: true, cashier: true },
-    { feature: 'Manage purchases & suppliers', master: true, admin: true, cashier: false },
-    { feature: 'Manage company staff', master: true, admin: true, cashier: false },
-    { feature: 'Create Master Admins', master: true, admin: false, cashier: false },
-    { feature: 'Company backup & restore', master: true, admin: true, cashier: false },
-  ];
+  const initialLang = detectInitialLang();
+  document.documentElement.lang = initialLang;
 
   const state = {
+    lang: initialLang,
     user: null,
     section: 'dashboard',
     moreOpen: false,
@@ -84,7 +78,7 @@
     salesMobileTab: 'create',
     salesSearch: '',
     cart: [],
-    saleCustomerName: 'Walk-in Customer',
+    saleCustomerName: translate(initialLang, 'sales.walkInDefault'),
     saleCustomerPhone: '',
     salePaymentMethod: 'Cash',
     saleDiscount: '0',
@@ -112,16 +106,40 @@
       .replace(/'/g, '&#39;');
   }
 
+  function t(key, vars) {
+    return translate(state.lang, key, vars);
+  }
+
+  function setLanguage(lang) {
+    const prevWalkIn = translate(state.lang, 'sales.walkInDefault');
+    state.lang = saveLang(lang);
+    document.documentElement.lang = state.lang;
+    if (state.saleCustomerName === prevWalkIn || state.saleCustomerName === 'Walk-in Customer') {
+      state.saleCustomerName = t('sales.walkInDefault');
+    }
+    render();
+  }
+
+  function renderLangSelectHtml(id, extraClass = '') {
+    return `
+      <select id="${esc(id)}" class="lang-select ${extraClass}" aria-label="${esc(t('app.switchLanguage'))}">
+        ${SUPPORTED_LANGS.map(
+          (l) => `<option value="${l.code}" ${state.lang === l.code ? 'selected' : ''}>${esc(l.short)} · ${esc(l.label)}</option>`
+        ).join('')}
+      </select>
+    `;
+  }
+
   function fmtCurrency(n) {
     const num = Number(n);
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(
+    return new Intl.NumberFormat(getLocale(state.lang), { style: 'currency', currency: 'USD' }).format(
       Number.isFinite(num) ? num : 0
     );
   }
 
   function fmtNum(n) {
     const num = Number(n);
-    return new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(
+    return new Intl.NumberFormat(getLocale(state.lang), { maximumFractionDigits: 0 }).format(
       Number.isFinite(num) ? num : 0
     );
   }
@@ -130,7 +148,7 @@
     if (!iso) return '—';
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return String(iso);
-    return d.toLocaleString('en-US', {
+    return d.toLocaleString(getLocale(state.lang), {
       month: 'short',
       day: 'numeric',
       year: 'numeric',
@@ -143,7 +161,7 @@
     if (!iso) return '—';
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return String(iso);
-    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    return d.toLocaleDateString(getLocale(state.lang), { month: 'short', day: 'numeric' });
   }
 
   function downloadFile(filename, content, mime) {
@@ -194,9 +212,21 @@
   }
 
   function roleLabel(role) {
-    if (role === 'master_admin') return 'Master Admin';
-    if (role === 'administrator') return 'Administrator';
-    return 'Cashier';
+    if (role === 'master_admin') return t('role.master_admin');
+    if (role === 'administrator') return t('role.administrator');
+    return t('role.cashier');
+  }
+
+  function paymentMethodLabel(method) {
+    const key = 'pay.' + method;
+    const translated = t(key);
+    return translated === key ? String(method || '') : translated;
+  }
+
+  function movementTypeLabel(type) {
+    const key = 'mov.' + type;
+    const translated = t(key);
+    return translated === key ? String(type || '') : translated;
   }
 
   function getActiveCompany() {
@@ -206,7 +236,7 @@
     if (state.user && state.user.companyId) {
       return {
         id: state.user.companyId,
-        name: state.user.companyName || 'Company Workspace',
+        name: state.user.companyName || t('nav.companyWorkspace'),
         code: state.user.companyCode || '',
         active: true,
       };
@@ -332,12 +362,12 @@
           setToken(null);
           state.user = null;
           render();
-          throw new Error('Session expired. Please sign in again.');
+          throw new Error(t('common.sessionExpired'));
         }
         const ct = res.headers.get('content-type') || '';
         if (!res.ok) {
           const errBody = ct.includes('application/json') ? await res.json().catch(() => ({})) : {};
-          throw new Error(errBody.error || `Request failed (${res.status})`);
+          throw new Error(errBody.error || t('common.requestFailed', { status: res.status }));
         }
         if (ct.includes('application/json')) return await res.json();
         return await res.text();
@@ -796,7 +826,7 @@
       const cid = resolveCid();
       return {
         movements: db.movements.filter((m) => m.companyId === cid),
-        activities: db.activities.filter((a) => a.companyId === cid),
+        activities: userIsMaster ? db.activities.filter((a) => a.companyId === cid) : [],
       };
     }
 
@@ -808,16 +838,19 @@
       const sales = db.sales.filter((s) => s.companyId === cid);
       const purchases = db.purchases.filter((p) => p.companyId === cid);
       const stockMovements = db.movements.filter((m) => m.companyId === cid);
-      const activityLogs = db.activities.filter((a) => a.companyId === cid);
+      const activityLogs = userIsMaster ? db.activities.filter((a) => a.companyId === cid) : [];
       if (path.includes('format=sql')) {
         return `-- StockLedger Company #${cid} SQL Backup\n-- Exported at: ${now}\n-- Products: ${products.length}\n`;
       }
+      const data = userIsMaster
+        ? { suppliers, products, sales, purchases, stockMovements, activityLogs }
+        : { suppliers, products, sales, purchases, stockMovements };
       return {
         version: 2,
         companyId: cid,
         exportedAt: now,
         exportedBy: currentUser.fullName,
-        data: { suppliers, products, sales, purchases, stockMovements, activityLogs },
+        data,
       };
     }
 
@@ -991,12 +1024,13 @@
         const sRes = await api('/api/suppliers');
         state.suppliers = sRes.suppliers || [];
       } else if (section === 'history') {
+        if (!isMaster()) state.histTab = 'movements';
         const hRes = await api('/api/history');
         state.movements = hRes.movements || [];
-        state.activities = hRes.activities || [];
+        state.activities = isMaster() ? (hRes.activities || []) : [];
       }
     } catch (err) {
-      setBanner('error', err.message || 'Failed to load data');
+      setBanner('error', err.message || t('common.loadFailed'));
     }
     render();
   }
@@ -1021,7 +1055,7 @@
     return `
       <div class="banner ${cls}" role="status">
         <div class="banner-left">${icon}<span>${esc(state.banner.text)}</span></div>
-        <button type="button" class="link-btn" data-action="dismiss-banner">Dismiss</button>
+        <button type="button" class="link-btn" data-action="dismiss-banner">${esc(t('common.dismiss'))}</button>
       </div>
     `;
   }
@@ -1029,10 +1063,10 @@
   function renderNoCompanyPrompt() {
     return `
       <div class="card card-pad stack-md" style="text-align:center;padding:48px 24px">
-        <h3 class="section-title" style="justify-content:center">No Company Workspace Selected</h3>
-        <p class="page-subtitle">Create a company workspace first to inspect inventory, sales, purchases, and staff accounts.</p>
+        <h3 class="section-title" style="justify-content:center">${esc(t('common.noCompanyTitle'))}</h3>
+        <p class="page-subtitle">${esc(t('common.noCompanyBody'))}</p>
         <div>
-          <button type="button" class="btn btn-primary" data-nav="companies">${ICONS.companies}<span>Go to Companies</span></button>
+          <button type="button" class="btn btn-primary" data-nav="companies">${ICONS.companies}<span>${esc(t('common.goToCompanies'))}</span></button>
         </div>
       </div>
     `;
@@ -1042,47 +1076,50 @@
     return `
       <main class="login-page">
         <div class="login-wrap">
-          <div class="brand-row">
-            <div class="brand-mark">SL</div>
-            <span class="brand-title">StockLedger</span>
+          <div class="login-top-row">
+            <div class="brand-row">
+              <div class="brand-mark">SL</div>
+              <span class="brand-title">${esc(t('app.brand'))}</span>
+            </div>
+            ${renderLangSelectHtml('login-lang-select')}
           </div>
-          <h1 class="login-heading">Sign in to your workspace</h1>
-          <p class="login-subtitle">Multi-company inventory control, invoicing, and stock ledger with isolated company data.</p>
+          <h1 class="login-heading">${esc(t('login.heading'))}</h1>
+          <p class="login-subtitle">${esc(t('login.subtitle'))}</p>
 
           <div class="card login-card">
             <form id="login-form" class="stack-md">
               ${renderBannerHtml()}
               <div>
-                <label class="field-label" for="login-username">Username or Email</label>
-                <input id="login-username" name="username" type="text" required autocomplete="username" class="input" placeholder="master, admin, cashier, blueadmin..." />
+                <label class="field-label" for="login-username">${esc(t('login.usernameLabel'))}</label>
+                <input id="login-username" name="username" type="text" required autocomplete="username" class="input" placeholder="${esc(t('login.usernamePlaceholder'))}" />
               </div>
               <div>
-                <label class="field-label" for="login-password">Password</label>
+                <label class="field-label" for="login-password">${esc(t('login.passwordLabel'))}</label>
                 <div class="password-wrap">
-                  <input id="login-password" name="password" type="password" required autocomplete="current-password" class="input" placeholder="Enter password" />
-                  <button type="button" id="toggle-pw-btn" class="password-toggle" aria-label="Show password">Show</button>
+                  <input id="login-password" name="password" type="password" required autocomplete="current-password" class="input" placeholder="${esc(t('login.passwordPlaceholder'))}" />
+                  <button type="button" id="toggle-pw-btn" class="password-toggle" aria-label="${esc(t('login.showPassword'))}">${esc(t('common.show'))}</button>
                 </div>
               </div>
-              <button type="submit" class="btn btn-primary btn-full">${ICONS.lock}<span>Sign In</span></button>
+              <button type="submit" class="btn btn-primary btn-full">${ICONS.lock}<span>${esc(t('login.signIn'))}</span></button>
             </form>
 
             <div class="demo-divider">
-              <div class="kpi-label">Quick-fill demo accounts</div>
+              <div class="kpi-label">${esc(t('login.demoTitle'))}</div>
               <div class="demo-grid">
                 <button type="button" class="demo-btn" data-demo="master">
-                  <div class="demo-btn-title">Master Admin</div>
+                  <div class="demo-btn-title">${esc(t('login.demoMaster'))}</div>
                   <div class="demo-btn-sub">master / master123</div>
                 </button>
                 <button type="button" class="demo-btn" data-demo="apex-admin">
-                  <div class="demo-btn-title">Apex Admin</div>
+                  <div class="demo-btn-title">${esc(t('login.demoApexAdmin'))}</div>
                   <div class="demo-btn-sub">admin / admin123</div>
                 </button>
                 <button type="button" class="demo-btn" data-demo="apex-cashier">
-                  <div class="demo-btn-title">Apex Cashier</div>
+                  <div class="demo-btn-title">${esc(t('login.demoApexCashier'))}</div>
                   <div class="demo-btn-sub">cashier / cashier123</div>
                 </button>
                 <button type="button" class="demo-btn" data-demo="blue-admin">
-                  <div class="demo-btn-title">BlueWave Admin</div>
+                  <div class="demo-btn-title">${esc(t('login.demoBlueAdmin'))}</div>
                   <div class="demo-btn-sub">blueadmin / blue123</div>
                 </button>
               </div>
@@ -1103,7 +1140,7 @@
         (c.email || '').toLowerCase().includes(q)
     );
     if (list.length === 0) {
-      return `<div class="card empty-state">No matching companies found.</div>`;
+      return `<div class="card empty-state">${esc(t('companies.empty'))}</div>`;
     }
 
     return `
@@ -1120,13 +1157,13 @@
                       <span class="mono" style="font-size:12px;color:var(--ink-muted)">${esc(c.code)}</span>
                     </div>
                     <div class="row-meta">
-                      <span class="${c.active ? 'text-ok' : 'text-danger'}" style="font-weight:700">${c.active ? 'Active' : 'Suspended'}</span>
-                      ${isSelected ? `<span>·</span><span class="text-blue" style="font-weight:700">Selected Workspace</span>` : ''}
+                      <span class="${c.active ? 'text-ok' : 'text-danger'}" style="font-weight:700">${esc(c.active ? t('common.active') : t('common.suspended'))}</span>
+                      ${isSelected ? `<span>·</span><span class="text-blue" style="font-weight:700">${esc(t('companies.selectedWorkspace'))}</span>` : ''}
                     </div>
                   </div>
                   <div style="display:flex;gap:4px;flex-shrink:0">
-                    <button type="button" class="btn-icon" data-edit-company="${c.id}" aria-label="Edit ${esc(c.name)}">${ICONS.edit}</button>
-                    <button type="button" class="btn-icon btn-icon--danger" data-del-company="${c.id}" aria-label="Delete ${esc(c.name)}">${ICONS.trash}</button>
+                    <button type="button" class="btn-icon" data-edit-company="${c.id}" aria-label="${esc(t('common.edit'))} ${esc(c.name)}">${ICONS.edit}</button>
+                    <button type="button" class="btn-icon btn-icon--danger" data-del-company="${c.id}" aria-label="${esc(t('common.delete'))} ${esc(c.name)}">${ICONS.trash}</button>
                   </div>
                 </div>
 
@@ -1143,25 +1180,25 @@
 
                 <div class="company-card-metrics">
                   <div>
-                    <div class="kpi-label">Staff Users</div>
+                    <div class="kpi-label">${esc(t('companies.staffUsers'))}</div>
                     <div class="mono tabular" style="font-weight:600">${fmtNum(c.userCount)}</div>
                   </div>
                   <div>
-                    <div class="kpi-label">Products</div>
-                    <div class="mono tabular" style="font-weight:600">${fmtNum(c.productCount)} SKUs</div>
+                    <div class="kpi-label">${esc(t('companies.products'))}</div>
+                    <div class="mono tabular" style="font-weight:600">${esc(t('companies.skusCount', { count: fmtNum(c.productCount) }))}</div>
                   </div>
                   <div>
-                    <div class="kpi-label">Inventory / Sales</div>
+                    <div class="kpi-label">${esc(t('companies.inventorySales'))}</div>
                     <div class="mono tabular" style="font-weight:600">${fmtCurrency(c.inventoryValue)}</div>
                   </div>
                 </div>
 
                 <div class="mobile-card-actions">
                   <button type="button" class="btn ${isSelected ? 'btn-blue' : 'btn-primary'} btn-sm" style="flex:1" data-open-company="${c.id}">
-                    <span>Open Workspace</span>${ICONS.arrowRight}
+                    <span>${esc(t('companies.openWorkspace'))}</span>${ICONS.arrowRight}
                   </button>
                   <button type="button" class="btn btn-secondary btn-sm" data-toggle-company="${c.id}">
-                    ${c.active ? 'Suspend' : 'Activate'}
+                    ${esc(c.active ? t('common.suspend') : t('common.activate'))}
                   </button>
                 </div>
               </div>
@@ -1181,12 +1218,12 @@
       <div class="stack-lg">
         <div class="page-header">
           <div>
-            <h2 class="page-title">Companies &amp; Tenant Management</h2>
-            <p class="page-subtitle">Provision isolated company workspaces, manage status, and switch between tenants.</p>
+            <h2 class="page-title">${esc(t('companies.title'))}</h2>
+            <p class="page-subtitle">${esc(t('companies.subtitle'))}</p>
           </div>
           <div class="header-actions">
-            <button type="button" class="btn btn-secondary" data-action="refresh-section">${ICONS.refresh}<span>Refresh</span></button>
-            <button type="button" class="btn btn-primary" data-action="open-add-company">${ICONS.plus}<span>Add Company</span></button>
+            <button type="button" class="btn btn-secondary" data-action="refresh-section">${ICONS.refresh}<span>${esc(t('common.refresh'))}</span></button>
+            <button type="button" class="btn btn-primary" data-action="open-add-company">${ICONS.plus}<span>${esc(t('companies.addBtn'))}</span></button>
           </div>
         </div>
 
@@ -1194,31 +1231,31 @@
 
         <div class="kpi-grid">
           <div class="kpi-card">
-            <div class="kpi-label">Registered Companies</div>
+            <div class="kpi-label">${esc(t('companies.kpiRegistered'))}</div>
             <div class="kpi-value">${fmtNum(state.companies.length)}</div>
-            <div class="kpi-sub">${fmtNum(activeCount)} active · ${fmtNum(state.companies.length - activeCount)} suspended</div>
+            <div class="kpi-sub">${esc(t('companies.kpiRegisteredSub', { active: fmtNum(activeCount), suspended: fmtNum(state.companies.length - activeCount) }))}</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">Company Staff</div>
+            <div class="kpi-label">${esc(t('companies.kpiStaff'))}</div>
             <div class="kpi-value">${fmtNum(totalUsers)}</div>
-            <div class="kpi-sub">Admins &amp; cashiers across tenants</div>
+            <div class="kpi-sub">${esc(t('companies.kpiStaffSub'))}</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">Total Stock Value</div>
+            <div class="kpi-label">${esc(t('companies.kpiStockValue'))}</div>
             <div class="kpi-value">${fmtCurrency(totalValue)}</div>
-            <div class="kpi-sub">Combined retail valuation</div>
+            <div class="kpi-sub">${esc(t('companies.kpiStockValueSub'))}</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">Platform Sales</div>
+            <div class="kpi-label">${esc(t('companies.kpiSales'))}</div>
             <div class="kpi-value">${fmtCurrency(state.companies.reduce((s, c) => s + Number(c.salesRevenue || 0), 0))}</div>
-            <div class="kpi-sub">Cumulative tenant revenue</div>
+            <div class="kpi-sub">${esc(t('companies.kpiSalesSub'))}</div>
           </div>
         </div>
 
         <div class="card card-pad">
           <div class="input-with-icon">
             <span class="input-icon">${ICONS.search}</span>
-            <input id="comp-search-input" type="search" class="input" value="${esc(state.compSearch)}" placeholder="Search companies by name, code, or email..." />
+            <input id="comp-search-input" type="search" class="input" value="${esc(state.compSearch)}" placeholder="${esc(t('companies.searchPlaceholder'))}" />
           </div>
         </div>
 
@@ -1230,7 +1267,7 @@
   function renderDashboard() {
     if (isMaster() && !state.selectedCompanyId) return renderNoCompanyPrompt();
     if (!state.dashboard) {
-      return `<div class="card card-pad empty-state">Loading dashboard metrics...</div>`;
+      return `<div class="card card-pad empty-state">${esc(t('dashboard.loading'))}</div>`;
     }
     const comp = getActiveCompany();
     const { metrics, alerts, recentSales, recentMovements, dailySeries } = state.dashboard;
@@ -1241,12 +1278,12 @@
       <div class="stack-lg">
         <div class="page-header">
           <div>
-            <h2 class="page-title">${comp ? esc(comp.name) : 'Operations Overview'}</h2>
-            <p class="page-subtitle">Isolated workspace inventory valuation, stock alerts, and recent invoice activity.</p>
+            <h2 class="page-title">${comp ? esc(comp.name) : esc(t('dashboard.defaultTitle'))}</h2>
+            <p class="page-subtitle">${esc(t('dashboard.subtitle'))}</p>
           </div>
           <div class="header-actions">
-            <button type="button" class="btn btn-secondary" data-action="refresh-section">${ICONS.refresh}<span>Refresh</span></button>
-            <button type="button" class="btn btn-primary" data-nav="sales"><span>Create Invoice</span></button>
+            <button type="button" class="btn btn-secondary" data-action="refresh-section">${ICONS.refresh}<span>${esc(t('common.refresh'))}</span></button>
+            <button type="button" class="btn btn-primary" data-nav="sales"><span>${esc(t('dashboard.createInvoice'))}</span></button>
           </div>
         </div>
 
@@ -1254,38 +1291,38 @@
 
         <div class="kpi-grid">
           <div class="kpi-card">
-            <div class="kpi-label">Total Products</div>
+            <div class="kpi-label">${esc(t('dashboard.kpiProducts'))}</div>
             <div class="kpi-value">${fmtNum(metrics.totalProducts)}</div>
-            <div class="kpi-sub">${fmtNum(metrics.totalSalesCount)} completed invoices</div>
+            <div class="kpi-sub">${esc(t('dashboard.kpiInvoicesSub', { count: fmtNum(metrics.totalSalesCount) }))}</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">Stock Quantities</div>
+            <div class="kpi-label">${esc(t('dashboard.kpiStockQty'))}</div>
             <div class="kpi-value">${fmtNum(metrics.totalStockUnits)}</div>
-            <div class="kpi-sub">Total units on hand</div>
+            <div class="kpi-sub">${esc(t('dashboard.kpiStockQtySub'))}</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">Inventory Value</div>
+            <div class="kpi-label">${esc(t('dashboard.kpiInventoryValue'))}</div>
             <div class="kpi-value">${fmtCurrency(metrics.inventoryRetailValue)}</div>
-            <div class="kpi-sub">Cost basis ${fmtCurrency(metrics.inventoryCostValue)}</div>
+            <div class="kpi-sub">${esc(t('dashboard.kpiCostBasis', { amount: fmtCurrency(metrics.inventoryCostValue) }))}</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">Stock Alerts</div>
+            <div class="kpi-label">${esc(t('dashboard.kpiAlerts'))}</div>
             <div class="kpi-value ${totalAlerts > 0 ? 'text-warn' : 'text-ok'}">${fmtNum(totalAlerts)}</div>
-            <div class="kpi-sub">${metrics.outOfStockCount} out · ${metrics.lowStockCount} low stock</div>
+            <div class="kpi-sub">${esc(t('dashboard.kpiAlertsSub', { out: fmtNum(metrics.outOfStockCount), low: fmtNum(metrics.lowStockCount) }))}</div>
           </div>
         </div>
 
         <div class="grid-12">
           <section class="card span-7">
             <div class="section-header">
-              <h3 class="section-title">${ICONS.alert}<span>Low &amp; Out-of-Stock Alerts</span></h3>
+              <h3 class="section-title">${ICONS.alert}<span>${esc(t('dashboard.alertsTitle'))}</span></h3>
               <button type="button" class="link-btn" data-nav="${isAdmin() ? 'purchases' : 'inventory'}">
-                ${isAdmin() ? 'Receive Stock' : 'View Inventory'}
+                ${esc(isAdmin() ? t('dashboard.receiveStock') : t('dashboard.viewInventory'))}
               </button>
             </div>
             ${
               alerts.length === 0
-                ? `<div class="empty-state">All products are above their minimum stock threshold.</div>`
+                ? `<div class="empty-state">${esc(t('dashboard.alertsEmpty'))}</div>`
                 : `<div class="list-divide">${alerts
                     .map((p) => {
                       const out = p.quantity <= 0;
@@ -1301,10 +1338,10 @@
                           </div>
                           <div class="text-right" style="flex-shrink:0">
                             <div style="font-size:12px;font-weight:700" class="${out ? 'text-danger' : 'text-warn'}">
-                              ${out ? 'Out of Stock' : 'Low Stock'}
+                              ${esc(out ? t('dashboard.outOfStock') : t('dashboard.lowStock'))}
                             </div>
                             <div class="mono tabular" style="font-size:12px;color:var(--ink-secondary)">
-                              ${p.quantity} / min ${p.minStock} ${esc(p.unit)}
+                              ${esc(t('dashboard.minUnit', { qty: p.quantity, min: p.minStock, unit: p.unit }))}
                             </div>
                           </div>
                         </div>
@@ -1317,10 +1354,10 @@
           <section class="card card-pad span-5 stack-md">
             <div style="display:flex;justify-content:space-between;align-items:center">
               <div>
-                <h3 class="section-title">7-Day Cashflow</h3>
-                <p style="font-size:12px;color:var(--ink-muted);margin-top:2px">Sales invoices vs purchase costs</p>
+                <h3 class="section-title">${esc(t('dashboard.cashflowTitle'))}</h3>
+                <p style="font-size:12px;color:var(--ink-muted);margin-top:2px">${esc(t('dashboard.cashflowSub'))}</p>
               </div>
-              <span class="mono tabular" style="font-size:12px;color:var(--ink-muted)">Rev ${fmtCurrency(metrics.totalSalesRevenue)}</span>
+              <span class="mono tabular" style="font-size:12px;color:var(--ink-muted)">${esc(t('dashboard.revPrefix', { amount: fmtCurrency(metrics.totalSalesRevenue) }))}</span>
             </div>
 
             <div class="stack-sm">
@@ -1332,7 +1369,7 @@
                     <div>
                       <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px">
                         <span class="mono tabular" style="color:var(--ink-secondary)">${fmtShortDate(d.date + 'T12:00:00Z')}</span>
-                        <span class="mono tabular">Sales ${fmtCurrency(d.salesTotal)} · Purch ${fmtCurrency(d.purchasesTotal)}</span>
+                        <span class="mono tabular">${esc(t('dashboard.barLine', { sales: fmtCurrency(d.salesTotal), purchases: fmtCurrency(d.purchasesTotal) }))}</span>
                       </div>
                       <div class="bar-track">
                         ${sPct ? `<div class="bar-sales" style="width:${sPct}%"></div>` : ''}
@@ -1345,8 +1382,8 @@
             </div>
 
             <div style="display:flex;gap:16px;font-size:12px;color:var(--ink-secondary);padding-top:10px;border-top:1px solid #f1f5f9">
-              <span style="display:inline-flex;align-items:center;gap:6px"><span class="legend-dot" style="background:#2563eb"></span>Sales Invoices</span>
-              <span style="display:inline-flex;align-items:center;gap:6px"><span class="legend-dot" style="background:#94a3b8"></span>Stock Purchases</span>
+              <span style="display:inline-flex;align-items:center;gap:6px"><span class="legend-dot" style="background:#2563eb"></span>${esc(t('dashboard.legendSales'))}</span>
+              <span style="display:inline-flex;align-items:center;gap:6px"><span class="legend-dot" style="background:#94a3b8"></span>${esc(t('dashboard.legendPurchases'))}</span>
             </div>
           </section>
         </div>
@@ -1354,19 +1391,19 @@
         <div class="grid-2">
           <section class="card">
             <div class="section-header">
-              <h3 class="section-title">Recent Invoices</h3>
-              <button type="button" class="link-btn" data-nav="sales">View All</button>
+              <h3 class="section-title">${esc(t('dashboard.recentInvoices'))}</h3>
+              <button type="button" class="link-btn" data-nav="sales">${esc(t('dashboard.viewAll'))}</button>
             </div>
             ${
               recentSales.length === 0
-                ? `<div class="empty-state">No invoices recorded yet.</div>`
+                ? `<div class="empty-state">${esc(t('dashboard.noInvoices'))}</div>`
                 : `<div class="list-divide">${recentSales
                     .map(
                       (s) => `
                         <div class="list-row">
                           <div style="min-width:0">
                             <div class="row-title truncate">${esc(s.invoiceNumber)} · ${esc(s.customerName)}</div>
-                            <div class="row-meta">${esc(s.paymentMethod)} · ${esc(s.createdByName)} · ${fmtDateTime(s.createdAt)}</div>
+                            <div class="row-meta">${esc(paymentMethodLabel(s.paymentMethod))} · ${esc(s.createdByName)} · ${fmtDateTime(s.createdAt)}</div>
                           </div>
                           <div class="mono tabular" style="font-weight:600;flex-shrink:0">${fmtCurrency(s.total)}</div>
                         </div>
@@ -1378,12 +1415,12 @@
 
           <section class="card">
             <div class="section-header">
-              <h3 class="section-title">Recent Stock Movements</h3>
-              <button type="button" class="link-btn" data-nav="history">Full History</button>
+              <h3 class="section-title">${esc(t('dashboard.recentMovements'))}</h3>
+              <button type="button" class="link-btn" data-nav="history">${esc(t('dashboard.fullHistory'))}</button>
             </div>
             ${
               recentMovements.length === 0
-                ? `<div class="empty-state">No stock movements recorded yet.</div>`
+                ? `<div class="empty-state">${esc(t('dashboard.noMovements'))}</div>`
                 : `<div class="list-divide">${recentMovements
                     .map((m) => {
                       const pos = m.quantityChange >= 0;
@@ -1391,7 +1428,7 @@
                         <div class="list-row">
                           <div style="min-width:0">
                             <div class="row-title truncate">${esc(m.productName)}</div>
-                            <div class="row-meta" style="text-transform:capitalize">${esc(m.movementType)} · ${esc(m.reference || 'Manual')} · ${esc(m.userName)}</div>
+                            <div class="row-meta">${esc(movementTypeLabel(m.movementType))} · ${esc(m.reference || t('common.manual'))} · ${esc(m.userName)}</div>
                           </div>
                           <div class="text-right" style="flex-shrink:0">
                             <div class="mono tabular ${pos ? 'text-ok' : 'text-danger'}" style="font-weight:700">${pos ? '+' + m.quantityChange : m.quantityChange}</div>
@@ -1430,14 +1467,14 @@
   function renderInventoryListHtml() {
     const rows = getFilteredProducts();
     if (rows.length === 0) {
-      return `<div class="card empty-state">No matching products found.</div>`;
+      return `<div class="card empty-state">${esc(t('inventory.empty'))}</div>`;
     }
     const statusOf = (p) =>
       p.quantity <= 0
-        ? { label: 'Out of Stock', cls: 'text-danger' }
+        ? { label: t('dashboard.outOfStock'), cls: 'text-danger' }
         : p.quantity <= p.minStock
-        ? { label: 'Low Stock', cls: 'text-warn' }
-        : { label: 'In Stock', cls: 'text-ok' };
+        ? { label: t('dashboard.lowStock'), cls: 'text-warn' }
+        : { label: t('inventory.inStock'), cls: 'text-ok' };
 
     return `
       <div class="card desktop-only">
@@ -1445,14 +1482,14 @@
           <table class="data-table">
             <thead>
               <tr>
-                <th>SKU</th>
-                <th>Product</th>
-                <th>Category</th>
-                <th class="text-right">Cost</th>
-                <th class="text-right">Sale Price</th>
-                <th class="text-right">On Hand</th>
-                <th>Status</th>
-                ${isAdmin() ? '<th class="text-right">Actions</th>' : ''}
+                <th>${esc(t('inventory.colSku'))}</th>
+                <th>${esc(t('inventory.colProduct'))}</th>
+                <th>${esc(t('inventory.colCategory'))}</th>
+                <th class="text-right">${esc(t('inventory.colCost'))}</th>
+                <th class="text-right">${esc(t('inventory.colSalePrice'))}</th>
+                <th class="text-right">${esc(t('inventory.colOnHand'))}</th>
+                <th>${esc(t('common.status'))}</th>
+                ${isAdmin() ? `<th class="text-right">${esc(t('common.actions'))}</th>` : ''}
               </tr>
             </thead>
             <tbody>
@@ -1470,12 +1507,12 @@
                       <td class="text-right mono tabular" style="color:var(--ink-secondary)">${fmtCurrency(p.costPrice)}</td>
                       <td class="text-right mono tabular" style="font-weight:600">${fmtCurrency(p.salePrice)}</td>
                       <td class="text-right mono tabular">${fmtNum(p.quantity)} <span style="font-size:11px;color:var(--ink-muted)">${esc(p.unit)}</span></td>
-                      <td class="${st.cls}" style="font-size:12px;font-weight:700;white-space:nowrap">${st.label}</td>
+                      <td class="${st.cls}" style="font-size:12px;font-weight:700;white-space:nowrap">${esc(st.label)}</td>
                       ${
                         isAdmin()
                           ? `<td class="text-right" style="white-space:nowrap">
-                              <button type="button" class="btn-icon" data-edit-product="${p.id}" aria-label="Edit ${esc(p.name)}">${ICONS.edit}</button>
-                              <button type="button" class="btn-icon btn-icon--danger" data-del-product="${p.id}" aria-label="Delete ${esc(p.name)}">${ICONS.trash}</button>
+                              <button type="button" class="btn-icon" data-edit-product="${p.id}" aria-label="${esc(t('common.edit'))} ${esc(p.name)}">${ICONS.edit}</button>
+                              <button type="button" class="btn-icon btn-icon--danger" data-del-product="${p.id}" aria-label="${esc(t('common.delete'))} ${esc(p.name)}">${ICONS.trash}</button>
                             </td>`
                           : ''
                       }
@@ -1499,18 +1536,18 @@
                     <div class="row-title">${esc(p.name)}</div>
                     <div class="row-meta"><span class="mono">${esc(p.sku)}</span><span>·</span><span>${esc(p.category)}</span></div>
                   </div>
-                  <div class="${st.cls}" style="font-size:12px;font-weight:700;flex-shrink:0">${st.label}</div>
+                  <div class="${st.cls}" style="font-size:12px;font-weight:700;flex-shrink:0">${esc(st.label)}</div>
                 </div>
                 <div class="mobile-card-metrics">
-                  <div><div class="kpi-label">Sale Price</div><div class="mono tabular" style="font-weight:600">${fmtCurrency(p.salePrice)}</div></div>
-                  <div><div class="kpi-label">Cost</div><div class="mono tabular">${fmtCurrency(p.costPrice)}</div></div>
-                  <div><div class="kpi-label">On Hand</div><div class="mono tabular" style="font-weight:600">${fmtNum(p.quantity)} ${esc(p.unit)}</div></div>
+                  <div><div class="kpi-label">${esc(t('inventory.colSalePrice'))}</div><div class="mono tabular" style="font-weight:600">${fmtCurrency(p.salePrice)}</div></div>
+                  <div><div class="kpi-label">${esc(t('inventory.colCost'))}</div><div class="mono tabular">${fmtCurrency(p.costPrice)}</div></div>
+                  <div><div class="kpi-label">${esc(t('inventory.colOnHand'))}</div><div class="mono tabular" style="font-weight:600">${fmtNum(p.quantity)} ${esc(p.unit)}</div></div>
                 </div>
                 ${
                   isAdmin()
                     ? `<div class="mobile-card-actions">
-                        <button type="button" class="btn btn-secondary" style="flex:1" data-edit-product="${p.id}">${ICONS.edit}<span>Edit</span></button>
-                        <button type="button" class="btn btn-danger-outline" data-del-product="${p.id}">${ICONS.trash}<span>Delete</span></button>
+                        <button type="button" class="btn btn-secondary" style="flex:1" data-edit-product="${p.id}">${ICONS.edit}<span>${esc(t('common.edit'))}</span></button>
+                        <button type="button" class="btn btn-danger-outline" data-del-product="${p.id}">${ICONS.trash}<span>${esc(t('common.delete'))}</span></button>
                       </div>`
                     : ''
                 }
@@ -1529,12 +1566,12 @@
       <div class="stack-md">
         <div class="page-header">
           <div>
-            <h2 class="page-title">Inventory Catalog</h2>
-            <p class="page-subtitle">${isAdmin() ? 'Search, add, edit prices, and manage stock thresholds for this company.' : 'Read-only product catalog and live stock availability.'}</p>
+            <h2 class="page-title">${esc(t('inventory.title'))}</h2>
+            <p class="page-subtitle">${esc(isAdmin() ? t('inventory.subtitleAdmin') : t('inventory.subtitleCashier'))}</p>
           </div>
           ${
             isAdmin()
-              ? `<button type="button" class="btn btn-primary" data-action="open-add-product">${ICONS.plus}<span>Add Product</span></button>`
+              ? `<button type="button" class="btn btn-primary" data-action="open-add-product">${ICONS.plus}<span>${esc(t('inventory.addBtn'))}</span></button>`
               : ''
           }
         </div>
@@ -1545,22 +1582,22 @@
           <div class="form-grid-2">
             <div class="input-with-icon">
               <span class="input-icon">${ICONS.search}</span>
-              <input id="inv-search-input" type="search" class="input" value="${esc(state.invSearch)}" placeholder="Search by product name, SKU, or supplier..." />
+              <input id="inv-search-input" type="search" class="input" value="${esc(state.invSearch)}" placeholder="${esc(t('inventory.searchPlaceholder'))}" />
             </div>
             <select id="inv-cat-select" class="select">
-              <option value="all">All Categories</option>
+              <option value="all">${esc(t('inventory.allCategories'))}</option>
               ${categories.map((c) => `<option value="${esc(c)}" ${state.invCategory === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
             </select>
           </div>
           <div>
             <div class="segmented">
               ${[
-                { id: 'all', label: 'All Items' },
-                { id: 'in', label: 'In Stock' },
-                { id: 'low', label: 'Low Stock' },
-                { id: 'out', label: 'Out of Stock' },
+                { id: 'all', label: t('inventory.filterAll') },
+                { id: 'in', label: t('inventory.filterIn') },
+                { id: 'low', label: t('inventory.filterLow') },
+                { id: 'out', label: t('inventory.filterOut') },
               ]
-                .map((t) => `<button type="button" class="seg-btn ${state.invStockFilter === t.id ? 'is-active' : ''}" data-inv-stock="${t.id}">${t.label}</button>`)
+                .map((btn) => `<button type="button" class="seg-btn ${state.invStockFilter === btn.id ? 'is-active' : ''}" data-inv-stock="${btn.id}">${esc(btn.label)}</button>`)
                 .join('')}
             </div>
           </div>
@@ -1577,7 +1614,7 @@
       (p) => !q || p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q)
     );
     if (list.length === 0) {
-      return `<div class="empty-state" style="grid-column:1/-1">No products found in this company workspace.</div>`;
+      return `<div class="empty-state" style="grid-column:1/-1">${esc(t('sales.emptyProducts'))}</div>`;
     }
     return list
       .map((p) => {
@@ -1589,12 +1626,12 @@
               <div class="row-title truncate">${esc(p.name)}</div>
               <div class="row-meta">
                 <span class="mono">${esc(p.sku)}</span><span>·</span>
-                <span class="${out ? 'text-danger' : 'tabular'}">${out ? 'Out of stock' : `${p.quantity} left`}</span>
+                <span class="${out ? 'text-danger' : 'tabular'}">${esc(out ? t('sales.outOfStock') : t('sales.leftCount', { count: fmtNum(p.quantity) }))}</span>
               </div>
             </div>
             <div class="text-right" style="flex-shrink:0">
               <div class="mono tabular" style="font-weight:700">${fmtCurrency(p.salePrice)}</div>
-              ${inCart ? `<div class="text-blue tabular" style="font-size:11px;font-weight:700">${inCart.quantity} in cart</div>` : ''}
+              ${inCart ? `<div class="text-blue tabular" style="font-size:11px;font-weight:700">${esc(t('sales.inCartCount', { count: fmtNum(inCart.quantity) }))}</div>` : ''}
             </div>
           </button>
         `;
@@ -1612,13 +1649,13 @@
       <div class="stack-md">
         <div class="page-header">
           <div>
-            <h2 class="page-title">Sales &amp; Invoices</h2>
-            <p class="page-subtitle">Create customer invoices and automatically deduct sold quantities from company inventory.</p>
+            <h2 class="page-title">${esc(t('sales.title'))}</h2>
+            <p class="page-subtitle">${esc(t('sales.subtitle'))}</p>
           </div>
           <div class="mobile-only">
             <div class="segmented">
-              <button type="button" class="seg-btn ${state.salesMobileTab === 'create' ? 'is-active' : ''}" data-sales-tab="create">New Invoice (${state.cart.length})</button>
-              <button type="button" class="seg-btn ${state.salesMobileTab === 'invoices' ? 'is-active' : ''}" data-sales-tab="invoices">Invoices (${state.sales.length})</button>
+              <button type="button" class="seg-btn ${state.salesMobileTab === 'create' ? 'is-active' : ''}" data-sales-tab="create">${esc(t('sales.tabNew', { count: state.cart.length }))}</button>
+              <button type="button" class="seg-btn ${state.salesMobileTab === 'invoices' ? 'is-active' : ''}" data-sales-tab="invoices">${esc(t('sales.tabInvoices', { count: state.sales.length }))}</button>
             </div>
           </div>
         </div>
@@ -1629,41 +1666,41 @@
           <div class="span-7 stack-md ${state.salesMobileTab === 'create' ? '' : 'desktop-only'}">
             <div class="card card-pad stack-sm">
               <div style="display:flex;justify-content:space-between;align-items:center">
-                <h3 class="section-title">1. Tap Products to Add</h3>
-                <span style="font-size:12px;color:var(--ink-muted)" class="tabular">${state.products.length} items</span>
+                <h3 class="section-title">${esc(t('sales.step1'))}</h3>
+                <span style="font-size:12px;color:var(--ink-muted)" class="tabular">${esc(t('sales.itemsCount', { count: fmtNum(state.products.length) }))}</span>
               </div>
               <div class="input-with-icon">
                 <span class="input-icon">${ICONS.search}</span>
-                <input id="sales-search-input" type="search" class="input" value="${esc(state.salesSearch)}" placeholder="Search SKU or product name..." />
+                <input id="sales-search-input" type="search" class="input" value="${esc(state.salesSearch)}" placeholder="${esc(t('sales.searchPlaceholder'))}" />
               </div>
               <div id="sales-pos-grid" class="pos-grid">${renderSalesGridHtml()}</div>
             </div>
 
             <form id="sales-checkout-form" class="card card-pad stack-md">
               <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #f1f5f9;padding-bottom:10px">
-                <h3 class="section-title">2. Invoice Summary</h3>
-                ${state.cart.length ? `<button type="button" class="link-btn" data-action="clear-cart" style="color:var(--status-danger)">Clear Cart</button>` : ''}
+                <h3 class="section-title">${esc(t('sales.step2'))}</h3>
+                ${state.cart.length ? `<button type="button" class="link-btn" data-action="clear-cart" style="color:var(--status-danger)">${esc(t('sales.clearCart'))}</button>` : ''}
               </div>
 
               ${
                 state.cart.length === 0
-                  ? `<div class="empty-state" style="padding:20px">Tap products above to add line items to this invoice.</div>`
+                  ? `<div class="empty-state" style="padding:20px">${esc(t('sales.emptyCart'))}</div>`
                   : `<div class="list-divide">${state.cart
                       .map(
                         ({ product, quantity }) => `
                           <div style="padding:10px 0;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">
                             <div style="min-width:0;flex:1">
                               <div class="row-title truncate">${esc(product.name)}</div>
-                              <div class="mono tabular" style="font-size:12px;color:var(--ink-muted)">${fmtCurrency(product.salePrice)} each · ${product.quantity} available</div>
+                              <div class="mono tabular" style="font-size:12px;color:var(--ink-muted)">${esc(t('sales.eachAvailable', { price: fmtCurrency(product.salePrice), qty: fmtNum(product.quantity) }))}</div>
                             </div>
                             <div style="display:flex;align-items:center;gap:10px">
                               <div class="stepper">
-                                <button type="button" class="stepper-btn" data-cart-dec="${product.id}" aria-label="Decrease">${ICONS.minus}</button>
+                                <button type="button" class="stepper-btn" data-cart-dec="${product.id}" aria-label="${esc(t('sales.decrease'))}">${ICONS.minus}</button>
                                 <input type="number" class="stepper-input tabular" min="1" max="${product.quantity}" value="${quantity}" data-cart-qty="${product.id}" />
-                                <button type="button" class="stepper-btn" data-cart-inc="${product.id}" aria-label="Increase">${ICONS.plus}</button>
+                                <button type="button" class="stepper-btn" data-cart-inc="${product.id}" aria-label="${esc(t('sales.increase'))}">${ICONS.plus}</button>
                               </div>
                               <div class="mono tabular" style="width:76px;text-align:right;font-weight:700">${fmtCurrency(product.salePrice * quantity)}</div>
-                              <button type="button" class="btn-icon btn-icon--danger" data-cart-del="${product.id}" aria-label="Remove">${ICONS.trash}</button>
+                              <button type="button" class="btn-icon btn-icon--danger" data-cart-del="${product.id}" aria-label="${esc(t('sales.remove'))}">${ICONS.trash}</button>
                             </div>
                           </div>
                         `
@@ -1673,62 +1710,62 @@
 
               <div class="form-grid-2">
                 <div>
-                  <label class="field-label" for="sale-customer">Customer Name</label>
+                  <label class="field-label" for="sale-customer">${esc(t('sales.customerName'))}</label>
                   <input id="sale-customer" class="input" value="${esc(state.saleCustomerName)}" />
                 </div>
                 <div>
-                  <label class="field-label" for="sale-phone">Customer Phone</label>
-                  <input id="sale-phone" type="tel" class="input" value="${esc(state.saleCustomerPhone)}" placeholder="Optional" />
+                  <label class="field-label" for="sale-phone">${esc(t('sales.customerPhone'))}</label>
+                  <input id="sale-phone" type="tel" class="input" value="${esc(state.saleCustomerPhone)}" placeholder="${esc(t('common.optional'))}" />
                 </div>
               </div>
 
               <div class="form-grid-2">
                 <div>
-                  <label class="field-label">Payment Method</label>
+                  <label class="field-label">${esc(t('sales.paymentMethod'))}</label>
                   <div class="segmented segmented--full">
                     ${['Cash', 'Card', 'Transfer']
-                      .map((m) => `<button type="button" class="seg-btn ${state.salePaymentMethod === m ? 'is-active' : ''}" data-pay-method="${m}">${m}</button>`)
+                      .map((m) => `<button type="button" class="seg-btn ${state.salePaymentMethod === m ? 'is-active' : ''}" data-pay-method="${m}">${esc(paymentMethodLabel(m))}</button>`)
                       .join('')}
                   </div>
                 </div>
                 <div>
-                  <label class="field-label" for="sale-discount">Discount ($)</label>
+                  <label class="field-label" for="sale-discount">${esc(t('sales.discount'))}</label>
                   <input id="sale-discount" type="number" min="0" step="0.01" class="input mono tabular" value="${esc(state.saleDiscount)}" />
                 </div>
               </div>
 
               <div>
-                <label class="field-label" for="sale-notes">Invoice Notes</label>
-                <input id="sale-notes" class="input" value="${esc(state.saleNotes)}" placeholder="Optional counter or delivery note" />
+                <label class="field-label" for="sale-notes">${esc(t('sales.notes'))}</label>
+                <input id="sale-notes" class="input" value="${esc(state.saleNotes)}" placeholder="${esc(t('sales.notesPlaceholder'))}" />
               </div>
 
               <div class="totals-box">
-                <div class="totals-row"><span>Subtotal</span><span class="mono tabular">${fmtCurrency(subtotal)}</span></div>
-                <div class="totals-row"><span>Discount</span><span class="mono tabular">-${fmtCurrency(disc)}</span></div>
-                <div class="totals-row totals-row--grand"><span>Total Due</span><span class="mono tabular">${fmtCurrency(total)}</span></div>
+                <div class="totals-row"><span>${esc(t('sales.subtotal'))}</span><span class="mono tabular">${fmtCurrency(subtotal)}</span></div>
+                <div class="totals-row"><span>${esc(t('sales.discount').replace(' ($)', ''))}</span><span class="mono tabular">-${fmtCurrency(disc)}</span></div>
+                <div class="totals-row totals-row--grand"><span>${esc(t('sales.totalDue'))}</span><span class="mono tabular">${fmtCurrency(total)}</span></div>
               </div>
 
               <button type="submit" class="btn btn-blue btn-full" ${state.cart.length === 0 ? 'disabled' : ''}>
-                Complete Sale · ${fmtCurrency(total)}
+                ${esc(t('sales.completeSale', { total: fmtCurrency(total) }))}
               </button>
             </form>
           </div>
 
           <section class="card span-5 ${state.salesMobileTab === 'invoices' ? '' : 'desktop-only'}">
             <div class="section-header">
-              <h3 class="section-title">Completed Invoices</h3>
-              <span class="tabular" style="font-size:12px;color:var(--ink-muted)">${fmtNum(state.sales.length)} total</span>
+              <h3 class="section-title">${esc(t('sales.completedInvoices'))}</h3>
+              <span class="tabular" style="font-size:12px;color:var(--ink-muted)">${esc(t('sales.totalCount', { count: fmtNum(state.sales.length) }))}</span>
             </div>
             ${
               state.sales.length === 0
-                ? `<div class="empty-state">No sales invoices recorded yet.</div>`
+                ? `<div class="empty-state">${esc(t('sales.emptyInvoices'))}</div>`
                 : `<div class="list-divide" style="max-height:680px;overflow-y:auto">${state.sales
                     .map(
                       (s) => `
                         <button type="button" class="list-row-btn" data-open-invoice="${s.id}">
                           <div style="min-width:0">
                             <div class="row-title truncate"><span class="mono">${esc(s.invoiceNumber)}</span> · ${esc(s.customerName)}</div>
-                            <div class="row-meta">${s.items.length} item${s.items.length === 1 ? '' : 's'} · ${esc(s.paymentMethod)} · ${fmtDateTime(s.createdAt)}</div>
+                            <div class="row-meta">${s.items.length} ${esc(s.items.length === 1 ? t('sales.itemSingular') : t('sales.itemPlural'))} · ${esc(paymentMethodLabel(s.paymentMethod))} · ${fmtDateTime(s.createdAt)}</div>
                           </div>
                           <div class="mono tabular" style="font-weight:700;flex-shrink:0">${fmtCurrency(s.total)}</div>
                         </button>
@@ -1752,8 +1789,8 @@
     return `
       <div class="stack-lg">
         <div>
-          <h2 class="page-title">Purchases &amp; Stock Receiving</h2>
-          <p class="page-subtitle">Record incoming supplier shipments to increment company stock counts and update cost basis.</p>
+          <h2 class="page-title">${esc(t('purchases.title'))}</h2>
+          <p class="page-subtitle">${esc(t('purchases.subtitle'))}</p>
         </div>
 
         ${renderBannerHtml()}
@@ -1761,28 +1798,28 @@
         <div class="grid-12">
           <form id="purchase-form" class="card card-pad span-7 stack-md">
             <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #f1f5f9;padding-bottom:12px">
-              <h3 class="section-title">Record Incoming Shipment</h3>
-              <span class="mono tabular" style="font-weight:700">Total ${fmtCurrency(orderTotal)}</span>
+              <h3 class="section-title">${esc(t('purchases.recordHeading'))}</h3>
+              <span class="mono tabular" style="font-weight:700">${esc(t('common.total'))} ${fmtCurrency(orderTotal)}</span>
             </div>
 
             <div class="form-grid-2">
               <div>
-                <label class="field-label" for="po-supplier">Supplier</label>
+                <label class="field-label" for="po-supplier">${esc(t('purchases.supplier'))}</label>
                 <select id="po-supplier" class="select">
-                  <option value="">Direct Stock Receipt (No Supplier)</option>
+                  <option value="">${esc(t('purchases.directReceipt'))}</option>
                   ${state.suppliers.map((s) => `<option value="${s.id}" ${String(state.poSupplierId) === String(s.id) ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
                 </select>
               </div>
               <div>
-                <label class="field-label" for="po-ref">PO / Reference Number</label>
-                <input id="po-ref" class="input mono" style="text-transform:uppercase" value="${esc(state.poReference)}" placeholder="Auto-generated if blank" />
+                <label class="field-label" for="po-ref">${esc(t('purchases.refLabel'))}</label>
+                <input id="po-ref" class="input mono" style="text-transform:uppercase" value="${esc(state.poReference)}" placeholder="${esc(t('purchases.refPlaceholder'))}" />
               </div>
             </div>
 
             <div class="stack-sm">
               <div style="display:flex;justify-content:space-between;align-items:center">
-                <span class="field-label" style="margin:0">Received Line Items</span>
-                <button type="button" class="btn btn-secondary btn-sm" data-action="add-po-line">${ICONS.plus}<span>Add Row</span></button>
+                <span class="field-label" style="margin:0">${esc(t('purchases.lineItems'))}</span>
+                <button type="button" class="btn btn-secondary btn-sm" data-action="add-po-line">${ICONS.plus}<span>${esc(t('purchases.addRow'))}</span></button>
               </div>
 
               ${state.poLines
@@ -1790,26 +1827,26 @@
                   (line, idx) => `
                     <div class="po-line">
                       <div>
-                        <label class="field-label">Product</label>
+                        <label class="field-label">${esc(t('purchases.product'))}</label>
                         <select class="select" data-po-prod="${idx}" required>
-                          <option value="">Select product...</option>
+                          <option value="">${esc(t('purchases.selectProduct'))}</option>
                           ${state.products
                             .map(
-                              (p) => `<option value="${p.id}" ${String(line.productId) === String(p.id) ? 'selected' : ''}>${esc(p.sku)} · ${esc(p.name)} (Stock: ${p.quantity})</option>`
+                              (p) => `<option value="${p.id}" ${String(line.productId) === String(p.id) ? 'selected' : ''}>${esc(p.sku)} · ${esc(p.name)} (${esc(t('purchases.stockPrefix', { qty: p.quantity }))})</option>`
                             )
                             .join('')}
                         </select>
                       </div>
                       <div>
-                        <label class="field-label">Qty</label>
+                        <label class="field-label">${esc(t('purchases.qty'))}</label>
                         <input type="number" min="1" step="1" class="input mono tabular" data-po-qty="${idx}" value="${esc(line.quantity)}" required />
                       </div>
                       <div>
-                        <label class="field-label">Unit Cost ($)</label>
+                        <label class="field-label">${esc(t('purchases.unitCost'))}</label>
                         <input type="number" min="0" step="0.01" class="input mono tabular" data-po-cost="${idx}" value="${esc(line.unitCost)}" required />
                       </div>
                       <div>
-                        <button type="button" class="btn-icon btn-icon--danger" data-po-del="${idx}" ${state.poLines.length <= 1 ? 'disabled' : ''} aria-label="Remove row">${ICONS.trash}</button>
+                        <button type="button" class="btn-icon btn-icon--danger" data-po-del="${idx}" ${state.poLines.length <= 1 ? 'disabled' : ''} aria-label="${esc(t('purchases.removeRow'))}">${ICONS.trash}</button>
                       </div>
                     </div>
                   `
@@ -1818,21 +1855,21 @@
             </div>
 
             <div>
-              <label class="field-label" for="po-notes">Receiving Notes</label>
-              <input id="po-notes" class="input" value="${esc(state.poNotes)}" placeholder="Packing slip or freight reference" />
+              <label class="field-label" for="po-notes">${esc(t('purchases.notes'))}</label>
+              <input id="po-notes" class="input" value="${esc(state.poNotes)}" placeholder="${esc(t('purchases.notesPlaceholder'))}" />
             </div>
 
-            <button type="submit" class="btn btn-primary btn-full">Receive Stock · ${fmtCurrency(orderTotal)}</button>
+            <button type="submit" class="btn btn-primary btn-full">${esc(t('purchases.submitBtn', { total: fmtCurrency(orderTotal) }))}</button>
           </form>
 
           <section class="card span-5">
             <div class="section-header">
-              <h3 class="section-title">Purchase History</h3>
-              <span class="tabular" style="font-size:12px;color:var(--ink-muted)">${state.purchases.length} orders</span>
+              <h3 class="section-title">${esc(t('purchases.historyTitle'))}</h3>
+              <span class="tabular" style="font-size:12px;color:var(--ink-muted)">${esc(t('purchases.ordersCount', { count: fmtNum(state.purchases.length) }))}</span>
             </div>
             ${
               state.purchases.length === 0
-                ? `<div class="empty-state">No stock purchases recorded yet.</div>`
+                ? `<div class="empty-state">${esc(t('purchases.empty'))}</div>`
                 : `<div class="list-divide" style="max-height:640px;overflow-y:auto">${state.purchases
                     .map(
                       (p) => `
@@ -1872,7 +1909,7 @@
         s.contactPerson.toLowerCase().includes(q) ||
         s.email.toLowerCase().includes(q)
     );
-    if (list.length === 0) return `<div class="card empty-state">No suppliers found.</div>`;
+    if (list.length === 0) return `<div class="card empty-state">${esc(t('suppliers.empty'))}</div>`;
 
     return `
       <div class="grid-2">
@@ -1883,11 +1920,11 @@
                 <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px">
                   <div>
                     <h3 class="section-title">${esc(s.name)}</h3>
-                    <div class="row-meta">${esc(s.contactPerson || 'No contact name')} · ${s.productCount || 0} linked SKU${s.productCount === 1 ? '' : 's'}</div>
+                    <div class="row-meta">${esc(s.contactPerson || t('suppliers.noContact'))} · ${s.productCount || 0} ${esc(s.productCount === 1 ? t('suppliers.linkedSkuSingular') : t('suppliers.linkedSkuPlural'))}</div>
                   </div>
                   <div style="display:flex;gap:4px">
-                    <button type="button" class="btn-icon" data-edit-supplier="${s.id}" aria-label="Edit ${esc(s.name)}">${ICONS.edit}</button>
-                    <button type="button" class="btn-icon btn-icon--danger" data-del-supplier="${s.id}" aria-label="Delete ${esc(s.name)}">${ICONS.trash}</button>
+                    <button type="button" class="btn-icon" data-edit-supplier="${s.id}" aria-label="${esc(t('common.edit'))} ${esc(s.name)}">${ICONS.edit}</button>
+                    <button type="button" class="btn-icon btn-icon--danger" data-del-supplier="${s.id}" aria-label="${esc(t('common.delete'))} ${esc(s.name)}">${ICONS.trash}</button>
                   </div>
                 </div>
                 <div style="font-size:12px;color:var(--ink-secondary)" class="stack-sm">
@@ -1910,16 +1947,16 @@
       <div class="stack-md">
         <div class="page-header">
           <div>
-            <h2 class="page-title">Suppliers Directory</h2>
-            <p class="page-subtitle">Maintain vendor contacts, addresses, and payment terms for this company.</p>
+            <h2 class="page-title">${esc(t('suppliers.title'))}</h2>
+            <p class="page-subtitle">${esc(t('suppliers.subtitle'))}</p>
           </div>
-          <button type="button" class="btn btn-primary" data-action="open-add-supplier">${ICONS.plus}<span>Add Supplier</span></button>
+          <button type="button" class="btn btn-primary" data-action="open-add-supplier">${ICONS.plus}<span>${esc(t('suppliers.addBtn'))}</span></button>
         </div>
         ${renderBannerHtml()}
         <div class="card card-pad">
           <div class="input-with-icon">
             <span class="input-icon">${ICONS.search}</span>
-            <input id="sup-search-input" type="search" class="input" value="${esc(state.supSearch)}" placeholder="Search suppliers by company, contact person, or email..." />
+            <input id="sup-search-input" type="search" class="input" value="${esc(state.supSearch)}" placeholder="${esc(t('suppliers.searchPlaceholder'))}" />
           </div>
         </div>
         <div id="suppliers-list-container">${renderSuppliersListHtml()}</div>
@@ -1939,103 +1976,68 @@
       <div class="stack-lg">
         <div class="page-header">
           <div>
-            <h2 class="page-title">Users &amp; Access Control</h2>
-            <p class="page-subtitle">${isMaster() ? 'Manage Master Administrators and company-scoped staff accounts across all tenants.' : 'Create Administrator and Cashier accounts strictly within your company.'}</p>
+            <h2 class="page-title">${esc(t('users.title'))}</h2>
+            <p class="page-subtitle">${esc(isMaster() ? t('users.subtitleMaster') : t('users.subtitleAdmin'))}</p>
           </div>
-          <button type="button" class="btn btn-primary" data-action="open-add-user">${ICONS.plus}<span>Create Account</span></button>
+          <button type="button" class="btn btn-primary" data-action="open-add-user">${ICONS.plus}<span>${esc(t('users.createBtn'))}</span></button>
         </div>
 
         ${renderBannerHtml()}
 
-        <div class="grid-12">
-          <section class="card span-7">
-            <div class="section-header" style="flex-wrap:wrap">
-              <div style="display:flex;align-items:center;gap:10px">
-                <h3 class="section-title">Staff Accounts</h3>
-                <span class="tabular" style="font-size:12px;color:var(--ink-muted)">${filteredUsers.length} accounts</span>
-              </div>
-              ${
-                isMaster()
-                  ? `<select id="users-company-filter" class="company-select" aria-label="Filter users by company">
-                      <option value="all" ${state.usersCompanyFilter === 'all' ? 'selected' : ''}>All Companies (${state.users.length})</option>
-                      <option value="master" ${state.usersCompanyFilter === 'master' ? 'selected' : ''}>Master Administrators</option>
-                      ${state.companies.map((c) => `<option value="${c.id}" ${String(state.usersCompanyFilter) === String(c.id) ? 'selected' : ''}>${esc(c.name)} (${esc(c.code)})</option>`).join('')}
-                    </select>`
-                  : ''
-              }
+        <section class="card">
+          <div class="section-header" style="flex-wrap:wrap">
+            <div style="display:flex;align-items:center;gap:10px">
+              <h3 class="section-title">${esc(t('users.staffAccounts'))}</h3>
+              <span class="tabular" style="font-size:12px;color:var(--ink-muted)">${esc(t('users.accountsCount', { count: fmtNum(filteredUsers.length) }))}</span>
             </div>
             ${
-              filteredUsers.length === 0
-                ? `<div class="empty-state">No accounts match this filter.</div>`
-                : `<div class="list-divide">
-                    ${filteredUsers
-                      .map((u) => {
-                        const self = state.user && u.id === state.user.id;
-                        const compDisplay = u.role === 'master_admin' ? 'Platform-Wide' : (u.companyName ? `${u.companyName} (${u.companyCode})` : 'Unassigned');
-                        return `
-                          <div class="list-row">
-                            <div style="min-width:0">
-                              <div class="row-title">${esc(u.fullName)} ${self ? '<span class="text-blue" style="font-size:12px">(You)</span>' : ''}</div>
-                              <div class="row-meta">
-                                <span class="mono">@${esc(u.username)}</span><span>·</span>
-                                <span style="font-weight:600;color:var(--ink-primary)">${esc(roleLabel(u.role))}</span><span>·</span>
-                                <span class="${u.active ? 'text-ok' : 'text-danger'}" style="font-weight:600">${u.active ? 'Active' : 'Inactive'}</span>
-                                ${isMaster() ? `<span>·</span><span>${esc(compDisplay)}</span>` : ''}
-                              </div>
-                              <div style="font-size:11px;color:var(--ink-muted);margin-top:2px">${esc(u.email || 'No email')} · Added ${fmtDateTime(u.createdAt)}</div>
-                            </div>
-                            <div style="display:flex;gap:4px;flex-shrink:0">
-                              <button type="button" class="btn-icon" data-edit-user="${u.id}" aria-label="Edit ${esc(u.username)}">${ICONS.edit}</button>
-                              ${!self ? `<button type="button" class="btn-icon btn-icon--danger" data-del-user="${u.id}" aria-label="Delete ${esc(u.username)}">${ICONS.trash}</button>` : ''}
-                            </div>
-                          </div>
-                        `;
-                      })
-                      .join('')}
-                  </div>`
+              isMaster()
+                ? `<select id="users-company-filter" class="company-select" aria-label="${esc(t('users.filterLabel'))}">
+                    <option value="all" ${state.usersCompanyFilter === 'all' ? 'selected' : ''}>${esc(t('users.filterAll', { count: fmtNum(state.users.length) }))}</option>
+                    <option value="master" ${state.usersCompanyFilter === 'master' ? 'selected' : ''}>${esc(t('users.filterMaster'))}</option>
+                    ${state.companies.map((c) => `<option value="${c.id}" ${String(state.usersCompanyFilter) === String(c.id) ? 'selected' : ''}>${esc(c.name)} (${esc(c.code)})</option>`).join('')}
+                  </select>`
+                : ''
             }
-          </section>
-
-          <section class="card span-5">
-            <div class="section-header">
-              <div>
-                <h3 class="section-title">Role Permissions Matrix</h3>
-                <p style="font-size:12px;color:var(--ink-muted);margin-top:2px">Enforced on both interface controls and API routes.</p>
-              </div>
-            </div>
-            <div class="table-wrap">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>Feature</th>
-                    <th class="text-center">Master</th>
-                    <th class="text-center">Admin</th>
-                    <th class="text-center">Cashier</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${PERMISSION_MATRIX.map(
-                    (r) => `
-                      <tr>
-                        <td style="font-weight:500">${esc(r.feature)}</td>
-                        <td class="text-center">${r.master ? `<span class="text-ok">${ICONS.check}</span>` : '<span style="color:var(--ink-muted)">—</span>'}</td>
-                        <td class="text-center">${r.admin ? `<span class="text-ok">${ICONS.check}</span>` : '<span style="color:var(--ink-muted)">—</span>'}</td>
-                        <td class="text-center">${r.cashier ? `<span class="text-ok">${ICONS.check}</span>` : '<span style="color:var(--ink-muted)">—</span>'}</td>
-                      </tr>
-                    `
-                  ).join('')}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        </div>
+          </div>
+          ${
+            filteredUsers.length === 0
+              ? `<div class="empty-state">${esc(t('users.empty'))}</div>`
+              : `<div class="list-divide">
+                  ${filteredUsers
+                    .map((u) => {
+                      const self = state.user && u.id === state.user.id;
+                      const compDisplay = u.role === 'master_admin' ? t('users.platformWide') : (u.companyName ? `${u.companyName} (${u.companyCode})` : t('users.unassigned'));
+                      return `
+                        <div class="list-row">
+                          <div style="min-width:0">
+                            <div class="row-title">${esc(u.fullName)} ${self ? `<span class="text-blue" style="font-size:12px">${esc(t('users.you'))}</span>` : ''}</div>
+                            <div class="row-meta">
+                              <span class="mono">@${esc(u.username)}</span><span>·</span>
+                              <span style="font-weight:600;color:var(--ink-primary)">${esc(roleLabel(u.role))}</span><span>·</span>
+                              <span class="${u.active ? 'text-ok' : 'text-danger'}" style="font-weight:600">${esc(u.active ? t('common.active') : t('common.inactive'))}</span>
+                              ${isMaster() ? `<span>·</span><span>${esc(compDisplay)}</span>` : ''}
+                            </div>
+                            <div style="font-size:11px;color:var(--ink-muted);margin-top:2px">${esc(u.email || t('users.noEmail'))} · ${esc(t('users.addedPrefix', { date: fmtDateTime(u.createdAt) }))}</div>
+                          </div>
+                          <div style="display:flex;gap:4px;flex-shrink:0">
+                            <button type="button" class="btn-icon" data-edit-user="${u.id}" aria-label="${esc(t('common.edit'))} ${esc(u.username)}">${ICONS.edit}</button>
+                            ${!self ? `<button type="button" class="btn-icon btn-icon--danger" data-del-user="${u.id}" aria-label="${esc(t('common.delete'))} ${esc(u.username)}">${ICONS.trash}</button>` : ''}
+                          </div>
+                        </div>
+                      `;
+                    })
+                    .join('')}
+                </div>`
+          }
+        </section>
       </div>
     `;
   }
 
   function renderHistoryContentHtml() {
     const q = state.histSearch.trim().toLowerCase();
-    if (state.histTab === 'movements') {
+    if (!isMaster() || state.histTab === 'movements') {
       const list = state.movements.filter((m) => {
         if (state.histType !== 'all' && m.movementType !== state.histType) return false;
         if (!q) return true;
@@ -2046,7 +2048,7 @@
           m.userName.toLowerCase().includes(q)
         );
       });
-      if (list.length === 0) return `<div class="card empty-state">No stock movements match your filters.</div>`;
+      if (list.length === 0) return `<div class="card empty-state">${esc(t('history.emptyMovements'))}</div>`;
 
       return `
         <div class="card">
@@ -2054,13 +2056,13 @@
             <table class="data-table">
               <thead>
                 <tr>
-                  <th>Timestamp</th>
-                  <th>Product</th>
-                  <th>Type</th>
-                  <th class="text-right">Change</th>
-                  <th class="text-right">Balance</th>
-                  <th>Reference / Note</th>
-                  <th>Staff</th>
+                  <th>${esc(t('history.colTimestamp'))}</th>
+                  <th>${esc(t('history.colProduct'))}</th>
+                  <th>${esc(t('history.colType'))}</th>
+                  <th class="text-right">${esc(t('history.colChange'))}</th>
+                  <th class="text-right">${esc(t('history.colBalance'))}</th>
+                  <th>${esc(t('history.colRefNote'))}</th>
+                  <th>${esc(t('history.colStaff'))}</th>
                 </tr>
               </thead>
               <tbody>
@@ -2071,7 +2073,7 @@
                       <tr>
                         <td class="mono tabular" style="font-size:12px;color:var(--ink-muted);white-space:nowrap">${fmtDateTime(m.createdAt)}</td>
                         <td><div style="font-weight:600">${esc(m.productName)}</div><div class="mono" style="font-size:11px;color:var(--ink-muted)">${esc(m.sku)}</div></td>
-                        <td style="text-transform:capitalize">${esc(m.movementType)}</td>
+                        <td>${esc(movementTypeLabel(m.movementType))}</td>
                         <td class="text-right mono tabular ${pos ? 'text-ok' : 'text-danger'}" style="font-weight:700">${pos ? '+' + m.quantityChange : m.quantityChange}</td>
                         <td class="text-right mono tabular" style="white-space:nowrap">${m.previousQty} → <strong>${m.newQty}</strong></td>
                         <td><div class="mono" style="font-size:12px">${esc(m.reference || '—')}</div><div style="font-size:12px;color:var(--ink-muted)">${esc(m.note)}</div></td>
@@ -2094,7 +2096,7 @@
         a.action.toLowerCase().includes(q) ||
         a.details.toLowerCase().includes(q)
     );
-    if (acts.length === 0) return `<div class="card empty-state">No activity entries match your search.</div>`;
+    if (acts.length === 0) return `<div class="card empty-state">${esc(t('history.emptyActivities'))}</div>`;
 
     return `
       <div class="card list-divide">
@@ -2120,38 +2122,44 @@
 
   function renderHistory() {
     if (isMaster() && !state.selectedCompanyId) return renderNoCompanyPrompt();
+    const showActivitiesTab = isMaster();
+    const activeTab = showActivitiesTab ? state.histTab : 'movements';
     return `
       <div class="stack-md">
         <div>
-          <h2 class="page-title">Stock Movements &amp; Activity Log</h2>
-          <p class="page-subtitle">Audit every sale deduction, incoming purchase, stock adjustment, and user action for this company.</p>
+          <h2 class="page-title">${esc(showActivitiesTab ? t('history.title') : t('history.titleMovements'))}</h2>
+          <p class="page-subtitle">${esc(showActivitiesTab ? t('history.subtitle') : t('history.subtitleMovements'))}</p>
         </div>
 
         ${renderBannerHtml()}
 
         <div class="card card-pad stack-sm">
           <div class="form-grid-2" style="align-items:center">
-            <div class="segmented">
-              <button type="button" class="seg-btn ${state.histTab === 'movements' ? 'is-active' : ''}" data-hist-tab="movements">Stock Movements (${state.movements.length})</button>
-              <button type="button" class="seg-btn ${state.histTab === 'activities' ? 'is-active' : ''}" data-hist-tab="activities">Activity Log (${state.activities.length})</button>
-            </div>
+            ${
+              showActivitiesTab
+                ? `<div class="segmented">
+                    <button type="button" class="seg-btn ${activeTab === 'movements' ? 'is-active' : ''}" data-hist-tab="movements">${esc(t('history.tabMovements', { count: fmtNum(state.movements.length) }))}</button>
+                    <button type="button" class="seg-btn ${activeTab === 'activities' ? 'is-active' : ''}" data-hist-tab="activities">${esc(t('history.tabActivities', { count: fmtNum(state.activities.length) }))}</button>
+                  </div>`
+                : `<div class="section-title" style="font-size:14px">${esc(t('history.tabMovements', { count: fmtNum(state.movements.length) }))}</div>`
+            }
             <div class="input-with-icon">
               <span class="input-icon">${ICONS.search}</span>
-              <input id="hist-search-input" type="search" class="input" value="${esc(state.histSearch)}" placeholder="Search SKU, reference, or staff..." />
+              <input id="hist-search-input" type="search" class="input" value="${esc(state.histSearch)}" placeholder="${esc(t('history.searchPlaceholder'))}" />
             </div>
           </div>
 
           ${
-            state.histTab === 'movements'
+            activeTab === 'movements'
               ? `<div><div class="segmented">
                   ${[
-                    { id: 'all', label: 'All Types' },
-                    { id: 'sale', label: 'Sales' },
-                    { id: 'purchase', label: 'Purchases' },
-                    { id: 'adjustment', label: 'Adjustments' },
-                    { id: 'initial', label: 'Opening' },
+                    { id: 'all', label: t('history.typeAll') },
+                    { id: 'sale', label: t('history.typeSales') },
+                    { id: 'purchase', label: t('history.typePurchases') },
+                    { id: 'adjustment', label: t('history.typeAdjustments') },
+                    { id: 'initial', label: t('history.typeOpening') },
                   ]
-                    .map((t) => `<button type="button" class="seg-btn ${state.histType === t.id ? 'is-active' : ''}" data-hist-type="${t.id}">${t.label}</button>`)
+                    .map((btn) => `<button type="button" class="seg-btn ${state.histType === btn.id ? 'is-active' : ''}" data-hist-type="${btn.id}">${esc(btn.label)}</button>`)
                     .join('')}
                 </div></div>`
               : ''
@@ -2166,11 +2174,13 @@
   function renderBackup() {
     if (isMaster() && !state.selectedCompanyId) return renderNoCompanyPrompt();
     const comp = getActiveCompany();
+    const compName = comp ? comp.name : t('backup.thisCompany');
+    const compCodeOrName = comp ? (comp.code || comp.name) : t('backup.thisCompany');
     return `
       <div class="stack-lg">
         <div>
-          <h2 class="page-title">Backup &amp; Restore</h2>
-          <p class="page-subtitle">Export and restore isolated snapshots strictly for <strong>${comp ? esc(comp.name) : 'this company'}</strong>.</p>
+          <h2 class="page-title">${esc(t('backup.title'))}</h2>
+          <p class="page-subtitle">${esc(t('backup.subtitle', { company: compName }))}</p>
         </div>
 
         ${renderBannerHtml()}
@@ -2178,32 +2188,32 @@
         <div class="grid-2">
           <section class="card card-pad stack-md">
             <div>
-              <h3 class="section-title">Export Company Backup</h3>
-              <p class="page-subtitle" style="margin-top:4px">Download a complete snapshot of products, suppliers, sales, purchases, and movements for ${comp ? esc(comp.code || comp.name) : 'this company'}.</p>
+              <h3 class="section-title">${esc(t('backup.exportTitle'))}</h3>
+              <p class="page-subtitle" style="margin-top:4px">${esc(t('backup.exportSub', { company: compCodeOrName }))}</p>
             </div>
 
             <button type="button" class="btn btn-primary btn-full" style="justify-content:space-between;min-height:54px" data-action="export-json">
-              <span><strong>Download JSON Backup</strong><br><span style="font-size:12px;font-weight:400;opacity:0.8">Recommended for 1-click company restore</span></span>
+              <span><strong>${esc(t('backup.downloadJson'))}</strong><br><span style="font-size:12px;font-weight:400;opacity:0.8">${esc(t('backup.downloadJsonSub'))}</span></span>
               ${ICONS.download}
             </button>
 
             <button type="button" class="btn btn-secondary btn-full" style="justify-content:space-between;min-height:54px" data-action="export-sql">
-              <span><strong>Download SQL Dump (.sql)</strong><br><span style="font-size:12px;font-weight:400;color:var(--ink-muted)">Portable company SQL INSERT statements</span></span>
+              <span><strong>${esc(t('backup.downloadSql'))}</strong><br><span style="font-size:12px;font-weight:400;color:var(--ink-muted)">${esc(t('backup.downloadSqlSub'))}</span></span>
               ${ICONS.download}
             </button>
           </section>
 
           <section class="card card-pad stack-md">
             <div>
-              <h3 class="section-title">Restore From Backup</h3>
-              <p class="page-subtitle" style="margin-top:4px">Upload a <span class="mono">.json</span> backup file to replace records in ${comp ? esc(comp.name) : 'this company'} atomically.</p>
+              <h3 class="section-title">${esc(t('backup.restoreTitle'))}</h3>
+              <p class="page-subtitle" style="margin-top:4px">${esc(t('backup.restoreSub', { company: compName }))}</p>
             </div>
 
             <div class="dropzone stack-sm">
               <div style="color:var(--ink-muted)">${ICONS.upload}</div>
               <div>
                 <input id="backup-file-input" type="file" accept=".json,application/json" class="hidden" />
-                <label for="backup-file-input" class="btn btn-secondary">Choose Backup File (.json)</label>
+                <label for="backup-file-input" class="btn btn-secondary">${esc(t('backup.chooseFile'))}</label>
               </div>
               ${state.backupFileName ? `<div class="mono" style="font-size:12px;color:var(--ink-secondary)">${esc(state.backupFileName)}</div>` : ''}
             </div>
@@ -2213,13 +2223,13 @@
                 ? `
                   <div class="banner banner--warn" style="flex-direction:column;align-items:stretch">
                     <div style="font-size:12px">
-                      <strong>Ready to restore into ${comp ? esc(comp.name) : 'company'}</strong><br>
-                      Exported ${new Date(state.backupPreview.exportedAt).toLocaleString()} by ${esc(state.backupPreview.exportedBy || 'Administrator')}<br>
-                      <span class="mono tabular">${state.backupPreview.data.products.length} products · ${state.backupPreview.data.suppliers.length} suppliers · ${(state.backupPreview.data.sales || []).length} invoices</span>
+                      <strong>${esc(t('backup.readyTitle', { company: compName }))}</strong><br>
+                      ${esc(t('backup.exportedMeta', { date: fmtDateTime(state.backupPreview.exportedAt), user: state.backupPreview.exportedBy || t('role.administrator') }))}<br>
+                      <span class="mono tabular">${esc(t('backup.previewCounts', { products: fmtNum(state.backupPreview.data.products.length), suppliers: fmtNum(state.backupPreview.data.suppliers.length), sales: fmtNum((state.backupPreview.data.sales || []).length) }))}</span>
                     </div>
                     <div style="display:flex;gap:8px;margin-top:8px">
-                      <button type="button" class="btn btn-primary" style="flex:1" data-action="confirm-restore">Confirm &amp; Restore</button>
-                      <button type="button" class="btn btn-secondary" data-action="cancel-restore">Cancel</button>
+                      <button type="button" class="btn btn-primary" style="flex:1" data-action="confirm-restore">${esc(t('backup.confirmRestore'))}</button>
+                      <button type="button" class="btn btn-secondary" data-action="cancel-restore">${esc(t('common.cancel'))}</button>
                     </div>
                   </div>
                 `
@@ -2241,34 +2251,34 @@
         <div class="modal-backdrop" data-close-backdrop="1">
           <div class="modal-panel">
             <div class="modal-header">
-              <h3 class="section-title">${c ? 'Edit Company' : 'Create New Company'}</h3>
-              <button type="button" class="btn-icon" data-action="close-modal" aria-label="Close">${ICONS.close}</button>
+              <h3 class="section-title">${esc(c ? t('modal.editCompany') : t('modal.createCompany'))}</h3>
+              <button type="button" class="btn-icon" data-action="close-modal" aria-label="${esc(t('common.close'))}">${ICONS.close}</button>
             </div>
             <form id="company-modal-form" class="modal-body stack-md">
               <div class="form-grid-2">
-                <div><label class="field-label">Company Name *</label><input name="name" class="input" required value="${esc(c ? c.name : '')}" placeholder="Acme Retail Corp" /></div>
-                <div><label class="field-label">Company Code *</label><input name="code" class="input mono" style="text-transform:uppercase" required value="${esc(c ? c.code : '')}" placeholder="ACME" /></div>
+                <div><label class="field-label">${esc(t('modal.companyName'))}</label><input name="name" class="input" required value="${esc(c ? c.name : '')}" placeholder="Acme Retail Corp" /></div>
+                <div><label class="field-label">${esc(t('modal.companyCode'))}</label><input name="code" class="input mono" style="text-transform:uppercase" required value="${esc(c ? c.code : '')}" placeholder="ACME" /></div>
               </div>
               <div class="form-grid-2">
-                <div><label class="field-label">Contact Email</label><input name="email" type="email" class="input" value="${esc(c ? c.email : '')}" placeholder="ops@company.com" /></div>
-                <div><label class="field-label">Phone</label><input name="phone" class="input" value="${esc(c ? c.phone : '')}" /></div>
+                <div><label class="field-label">${esc(t('modal.contactEmail'))}</label><input name="email" type="email" class="input" value="${esc(c ? c.email : '')}" placeholder="ops@company.com" /></div>
+                <div><label class="field-label">${esc(t('modal.phone'))}</label><input name="phone" class="input" value="${esc(c ? c.phone : '')}" /></div>
               </div>
-              <div><label class="field-label">Address</label><input name="address" class="input" value="${esc(c ? c.address : '')}" /></div>
+              <div><label class="field-label">${esc(t('modal.address'))}</label><input name="address" class="input" value="${esc(c ? c.address : '')}" /></div>
               ${
                 c
-                  ? `<label style="display:flex;align-items:center;gap:10px;min-height:44px;font-size:14px"><input type="checkbox" name="active" ${c.active ? 'checked' : ''} style="width:18px;height:18px" /><span>Company Workspace Active</span></label>`
+                  ? `<label style="display:flex;align-items:center;gap:10px;min-height:44px;font-size:14px"><input type="checkbox" name="active" ${c.active ? 'checked' : ''} style="width:18px;height:18px" /><span>${esc(t('modal.companyActive'))}</span></label>`
                   : `<div style="border-top:1px solid var(--border-color);padding-top:14px" class="stack-sm">
-                      <div class="kpi-label">Initial Company Administrator (Optional)</div>
+                      <div class="kpi-label">${esc(t('modal.initialAdmin'))}</div>
                       <div class="form-grid-2">
-                        <div><label class="field-label">Admin Full Name</label><input name="adminFullName" class="input" placeholder="Jane Smith" /></div>
-                        <div><label class="field-label">Admin Username</label><input name="adminUsername" class="input mono" placeholder="janeadmin" /></div>
+                        <div><label class="field-label">${esc(t('modal.adminFullName'))}</label><input name="adminFullName" class="input" placeholder="Jane Smith" /></div>
+                        <div><label class="field-label">${esc(t('modal.adminUsername'))}</label><input name="adminUsername" class="input mono" placeholder="janeadmin" /></div>
                       </div>
-                      <div><label class="field-label">Admin Password</label><input name="adminPassword" type="password" minlength="4" class="input" placeholder="Minimum 4 characters" /></div>
+                      <div><label class="field-label">${esc(t('modal.adminPassword'))}</label><input name="adminPassword" type="password" minlength="4" class="input" placeholder="${esc(t('modal.min4Chars'))}" /></div>
                     </div>`
               }
               <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" data-action="close-modal">Cancel</button>
-                <button type="submit" class="btn btn-primary">${c ? 'Save Company' : 'Create Company'}</button>
+                <button type="button" class="btn btn-secondary" data-action="close-modal">${esc(t('common.cancel'))}</button>
+                <button type="submit" class="btn btn-primary">${esc(c ? t('modal.saveCompany') : t('modal.createCompanyBtn'))}</button>
               </div>
             </form>
           </div>
@@ -2282,35 +2292,35 @@
         <div class="modal-backdrop" data-close-backdrop="1">
           <div class="modal-panel">
             <div class="modal-header">
-              <h3 class="section-title">${p ? 'Edit Product' : 'Add New Product'}</h3>
-              <button type="button" class="btn-icon" data-action="close-modal" aria-label="Close">${ICONS.close}</button>
+              <h3 class="section-title">${esc(p ? t('modal.editProduct') : t('modal.addProduct'))}</h3>
+              <button type="button" class="btn-icon" data-action="close-modal" aria-label="${esc(t('common.close'))}">${ICONS.close}</button>
             </div>
             <form id="product-modal-form" class="modal-body stack-md">
               <div class="form-grid-2">
-                <div><label class="field-label">SKU *</label><input name="sku" class="input mono" style="text-transform:uppercase" required value="${esc(p ? p.sku : '')}" placeholder="ELC-1099" /></div>
-                <div><label class="field-label">Category</label><input name="category" class="input" value="${esc(p ? p.category : 'General')}" /></div>
+                <div><label class="field-label">${esc(t('modal.sku'))}</label><input name="sku" class="input mono" style="text-transform:uppercase" required value="${esc(p ? p.sku : '')}" placeholder="ELC-1099" /></div>
+                <div><label class="field-label">${esc(t('modal.category'))}</label><input name="category" class="input" value="${esc(p ? p.category : 'General')}" /></div>
               </div>
-              <div><label class="field-label">Product Name *</label><input name="name" class="input" required value="${esc(p ? p.name : '')}" /></div>
+              <div><label class="field-label">${esc(t('modal.productName'))}</label><input name="name" class="input" required value="${esc(p ? p.name : '')}" /></div>
               <div class="form-grid-4">
-                <div><label class="field-label">Cost ($)</label><input name="costPrice" type="number" min="0" step="0.01" class="input mono tabular" required value="${p ? Number(p.costPrice).toFixed(2) : '0.00'}" /></div>
-                <div><label class="field-label">Sale Price ($)</label><input name="salePrice" type="number" min="0" step="0.01" class="input mono tabular" required value="${p ? Number(p.salePrice).toFixed(2) : '0.00'}" /></div>
-                <div><label class="field-label">Stock Qty</label><input name="quantity" type="number" min="0" step="1" class="input mono tabular" required value="${p ? p.quantity : 0}" /></div>
-                <div><label class="field-label">Min Alert</label><input name="minStock" type="number" min="0" step="1" class="input mono tabular" required value="${p ? p.minStock : 5}" /></div>
+                <div><label class="field-label">${esc(t('modal.cost'))}</label><input name="costPrice" type="number" min="0" step="0.01" class="input mono tabular" required value="${p ? Number(p.costPrice).toFixed(2) : '0.00'}" /></div>
+                <div><label class="field-label">${esc(t('modal.salePrice'))}</label><input name="salePrice" type="number" min="0" step="0.01" class="input mono tabular" required value="${p ? Number(p.salePrice).toFixed(2) : '0.00'}" /></div>
+                <div><label class="field-label">${esc(t('modal.stockQty'))}</label><input name="quantity" type="number" min="0" step="1" class="input mono tabular" required value="${p ? p.quantity : 0}" /></div>
+                <div><label class="field-label">${esc(t('modal.minAlert'))}</label><input name="minStock" type="number" min="0" step="1" class="input mono tabular" required value="${p ? p.minStock : 5}" /></div>
               </div>
               <div class="form-grid-2">
-                <div><label class="field-label">Unit</label><input name="unit" class="input" value="${esc(p ? p.unit : 'unit')}" /></div>
+                <div><label class="field-label">${esc(t('modal.unit'))}</label><input name="unit" class="input" value="${esc(p ? p.unit : 'unit')}" /></div>
                 <div>
-                  <label class="field-label">Primary Supplier</label>
+                  <label class="field-label">${esc(t('modal.primarySupplier'))}</label>
                   <select name="supplierId" class="select">
-                    <option value="">None assigned</option>
+                    <option value="">${esc(t('modal.noneAssigned'))}</option>
                     ${state.suppliers.map((s) => `<option value="${s.id}" ${p && String(p.supplierId) === String(s.id) ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
                   </select>
                 </div>
               </div>
-              ${p ? `<div><label class="field-label">Stock Adjustment Note (optional)</label><input name="adjustmentNote" class="input" placeholder="e.g., Cycle count update" /></div>` : ''}
+              ${p ? `<div><label class="field-label">${esc(t('modal.adjustmentNote'))}</label><input name="adjustmentNote" class="input" placeholder="${esc(t('modal.adjustmentPlaceholder'))}" /></div>` : ''}
               <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" data-action="close-modal">Cancel</button>
-                <button type="submit" class="btn btn-primary">${p ? 'Save Changes' : 'Create Product'}</button>
+                <button type="button" class="btn btn-secondary" data-action="close-modal">${esc(t('common.cancel'))}</button>
+                <button type="submit" class="btn btn-primary">${esc(p ? t('common.saveChanges') : t('modal.createProduct'))}</button>
               </div>
             </form>
           </div>
@@ -2324,21 +2334,21 @@
         <div class="modal-backdrop" data-close-backdrop="1">
           <div class="modal-panel">
             <div class="modal-header">
-              <h3 class="section-title">${s ? 'Edit Supplier' : 'Add Supplier'}</h3>
-              <button type="button" class="btn-icon" data-action="close-modal" aria-label="Close">${ICONS.close}</button>
+              <h3 class="section-title">${esc(s ? t('modal.editSupplier') : t('modal.addSupplier'))}</h3>
+              <button type="button" class="btn-icon" data-action="close-modal" aria-label="${esc(t('common.close'))}">${ICONS.close}</button>
             </div>
             <form id="supplier-modal-form" class="modal-body stack-md">
-              <div><label class="field-label">Supplier / Company Name *</label><input name="name" class="input" required value="${esc(s ? s.name : '')}" /></div>
+              <div><label class="field-label">${esc(t('modal.supplierName'))}</label><input name="name" class="input" required value="${esc(s ? s.name : '')}" /></div>
               <div class="form-grid-2">
-                <div><label class="field-label">Contact Person</label><input name="contactPerson" class="input" value="${esc(s ? s.contactPerson : '')}" /></div>
-                <div><label class="field-label">Phone</label><input name="phone" class="input" value="${esc(s ? s.phone : '')}" /></div>
+                <div><label class="field-label">${esc(t('modal.contactPerson'))}</label><input name="contactPerson" class="input" value="${esc(s ? s.contactPerson : '')}" /></div>
+                <div><label class="field-label">${esc(t('modal.phone'))}</label><input name="phone" class="input" value="${esc(s ? s.phone : '')}" /></div>
               </div>
-              <div><label class="field-label">Email</label><input name="email" type="email" class="input" value="${esc(s ? s.email : '')}" /></div>
-              <div><label class="field-label">Address</label><input name="address" class="input" value="${esc(s ? s.address : '')}" /></div>
-              <div><label class="field-label">Notes &amp; Terms</label><textarea name="notes" class="textarea">${esc(s ? s.notes : '')}</textarea></div>
+              <div><label class="field-label">${esc(t('modal.email'))}</label><input name="email" type="email" class="input" value="${esc(s ? s.email : '')}" /></div>
+              <div><label class="field-label">${esc(t('modal.address'))}</label><input name="address" class="input" value="${esc(s ? s.address : '')}" /></div>
+              <div><label class="field-label">${esc(t('modal.notesTerms'))}</label><textarea name="notes" class="textarea">${esc(s ? s.notes : '')}</textarea></div>
               <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" data-action="close-modal">Cancel</button>
-                <button type="submit" class="btn btn-primary">${s ? 'Save Changes' : 'Create Supplier'}</button>
+                <button type="button" class="btn btn-secondary" data-action="close-modal">${esc(t('common.cancel'))}</button>
+                <button type="submit" class="btn btn-primary">${esc(s ? t('common.saveChanges') : t('modal.createSupplier'))}</button>
               </div>
             </form>
           </div>
@@ -2355,25 +2365,25 @@
         <div class="modal-backdrop" data-close-backdrop="1">
           <div class="modal-panel">
             <div class="modal-header">
-              <h3 class="section-title">${u ? 'Edit Account' : 'Create Account'}</h3>
-              <button type="button" class="btn-icon" data-action="close-modal" aria-label="Close">${ICONS.close}</button>
+              <h3 class="section-title">${esc(u ? t('modal.editAccount') : t('modal.createAccount'))}</h3>
+              <button type="button" class="btn-icon" data-action="close-modal" aria-label="${esc(t('common.close'))}">${ICONS.close}</button>
             </div>
             <form id="user-modal-form" class="modal-body stack-md">
-              <div><label class="field-label">Username *</label><input name="username" class="input mono" required ${u ? 'disabled' : ''} value="${esc(u ? u.username : '')}" placeholder="jdoe" /></div>
-              <div><label class="field-label">Full Name *</label><input name="fullName" class="input" required value="${esc(u ? u.fullName : '')}" /></div>
-              <div><label class="field-label">Email</label><input name="email" type="email" class="input" value="${esc(u ? u.email : '')}" /></div>
+              <div><label class="field-label">${esc(t('modal.username'))}</label><input name="username" class="input mono" required ${u ? 'disabled' : ''} value="${esc(u ? u.username : '')}" placeholder="jdoe" /></div>
+              <div><label class="field-label">${esc(t('modal.fullName'))}</label><input name="fullName" class="input" required value="${esc(u ? u.fullName : '')}" /></div>
+              <div><label class="field-label">${esc(t('modal.email'))}</label><input name="email" type="email" class="input" value="${esc(u ? u.email : '')}" /></div>
               <div>
-                <label class="field-label">Role</label>
+                <label class="field-label">${esc(t('modal.role'))}</label>
                 <select id="user-modal-role" name="role" class="select" ${isSelf ? 'disabled' : ''}>
-                  <option value="cashier" ${selectedRole === 'cashier' ? 'selected' : ''}>Cashier</option>
-                  <option value="administrator" ${selectedRole === 'administrator' ? 'selected' : ''}>Administrator</option>
-                  ${isMaster() ? `<option value="master_admin" ${selectedRole === 'master_admin' ? 'selected' : ''}>Master Administrator</option>` : ''}
+                  <option value="cashier" ${selectedRole === 'cashier' ? 'selected' : ''}>${esc(t('role.cashier'))}</option>
+                  <option value="administrator" ${selectedRole === 'administrator' ? 'selected' : ''}>${esc(t('role.administrator'))}</option>
+                  ${isMaster() ? `<option value="master_admin" ${selectedRole === 'master_admin' ? 'selected' : ''}>${esc(t('modal.roleMasterFull'))}</option>` : ''}
                 </select>
               </div>
               ${
                 isMaster()
                   ? `<div id="user-modal-company-wrap" class="${selectedRole === 'master_admin' ? 'hidden' : ''}">
-                      <label class="field-label">Assigned Company *</label>
+                      <label class="field-label">${esc(t('modal.assignedCompany'))}</label>
                       <select id="user-modal-company" name="companyId" class="select" ${selectedRole === 'master_admin' ? 'disabled' : ''}>
                         ${state.companies.map((c) => `<option value="${c.id}" ${Number(selectedCid) === Number(c.id) ? 'selected' : ''}>${esc(c.name)} (${esc(c.code)})</option>`).join('')}
                       </select>
@@ -2381,17 +2391,17 @@
                   : ''
               }
               <div>
-                <label class="field-label">${u ? 'Reset Password (optional)' : 'Password *'}</label>
-                <input name="password" type="password" class="input" ${u ? '' : 'required minlength="4"'} placeholder="${u ? 'Leave blank to keep current' : 'Minimum 4 characters'}" />
+                <label class="field-label">${esc(u ? t('modal.resetPassword') : t('modal.passwordRequired'))}</label>
+                <input name="password" type="password" class="input" ${u ? '' : 'required minlength="4"'} placeholder="${esc(u ? t('modal.leaveBlank') : t('modal.min4Chars'))}" />
               </div>
               ${
                 u && !isSelf
-                  ? `<label style="display:flex;align-items:center;gap:10px;min-height:44px;font-size:14px"><input type="checkbox" name="active" ${u.active ? 'checked' : ''} style="width:18px;height:18px" /><span>Account Active</span></label>`
+                  ? `<label style="display:flex;align-items:center;gap:10px;min-height:44px;font-size:14px"><input type="checkbox" name="active" ${u.active ? 'checked' : ''} style="width:18px;height:18px" /><span>${esc(t('modal.accountActive'))}</span></label>`
                   : ''
               }
               <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" data-action="close-modal">Cancel</button>
-                <button type="submit" class="btn btn-primary">${u ? 'Save Changes' : 'Create Account'}</button>
+                <button type="button" class="btn btn-secondary" data-action="close-modal">${esc(t('common.cancel'))}</button>
+                <button type="submit" class="btn btn-primary">${esc(u ? t('common.saveChanges') : t('modal.createAccount'))}</button>
               </div>
             </form>
           </div>
@@ -2406,26 +2416,26 @@
         <div class="modal-backdrop" data-close-backdrop="1">
           <div class="modal-panel">
             <div class="modal-header no-print">
-              <h3 class="section-title">Invoice Receipt</h3>
+              <h3 class="section-title">${esc(t('modal.invoiceReceipt'))}</h3>
               <div style="display:flex;gap:8px;align-items:center">
-                <button type="button" class="btn btn-primary btn-sm" data-action="print-invoice">${ICONS.print}<span>Print</span></button>
-                <button type="button" class="btn-icon" data-action="close-modal" aria-label="Close">${ICONS.close}</button>
+                <button type="button" class="btn btn-primary btn-sm" data-action="print-invoice">${ICONS.print}<span>${esc(t('common.print'))}</span></button>
+                <button type="button" class="btn-icon" data-action="close-modal" aria-label="${esc(t('common.close'))}">${ICONS.close}</button>
               </div>
             </div>
             <div class="modal-body print-area stack-md">
               <div style="display:flex;justify-content:space-between;border-bottom:1px solid var(--border-color);padding-bottom:14px">
                 <div>
-                  <div class="brand-title">${comp ? esc(comp.name) : 'StockLedger'}</div>
-                  <div style="font-size:12px;color:var(--ink-muted)">${comp && comp.code ? `${esc(comp.code)} · ` : ''}Sales Invoice</div>
+                  <div class="brand-title">${comp ? esc(comp.name) : esc(t('app.brand'))}</div>
+                  <div style="font-size:12px;color:var(--ink-muted)">${comp && comp.code ? `${esc(comp.code)} · ` : ''}${esc(t('modal.salesInvoice'))}</div>
                 </div>
                 <div class="text-right"><div class="mono" style="font-weight:700">${esc(inv.invoiceNumber)}</div><div style="font-size:12px;color:var(--ink-muted)">${fmtDateTime(inv.createdAt)}</div></div>
               </div>
               <div class="form-grid-2" style="font-size:12px">
-                <div><div style="color:var(--ink-muted)">Customer</div><strong>${esc(inv.customerName)}</strong>${inv.customerPhone ? `<div>${esc(inv.customerPhone)}</div>` : ''}</div>
-                <div class="text-right"><div style="color:var(--ink-muted)">Served By</div><strong>${esc(inv.createdByName)}</strong><div>Paid via ${esc(inv.paymentMethod)}</div></div>
+                <div><div style="color:var(--ink-muted)">${esc(t('modal.customer'))}</div><strong>${esc(inv.customerName)}</strong>${inv.customerPhone ? `<div>${esc(inv.customerPhone)}</div>` : ''}</div>
+                <div class="text-right"><div style="color:var(--ink-muted)">${esc(t('modal.servedBy'))}</div><strong>${esc(inv.createdByName)}</strong><div>${esc(t('modal.paidVia', { method: paymentMethodLabel(inv.paymentMethod) }))}</div></div>
               </div>
               <table class="data-table">
-                <thead><tr><th>Item</th><th class="text-right">Qty</th><th class="text-right">Price</th><th class="text-right">Total</th></tr></thead>
+                <thead><tr><th>${esc(t('modal.colItem'))}</th><th class="text-right">${esc(t('modal.colQty'))}</th><th class="text-right">${esc(t('modal.colPrice'))}</th><th class="text-right">${esc(t('modal.colTotal'))}</th></tr></thead>
                 <tbody>
                   ${inv.items
                     .map(
@@ -2435,9 +2445,9 @@
                 </tbody>
               </table>
               <div class="totals-box" style="font-size:13px">
-                <div class="totals-row"><span>Subtotal</span><span class="mono tabular">${fmtCurrency(inv.subtotal)}</span></div>
-                ${inv.discount > 0 ? `<div class="totals-row"><span>Discount</span><span class="mono tabular">-${fmtCurrency(inv.discount)}</span></div>` : ''}
-                <div class="totals-row totals-row--grand"><span>Total Paid</span><span class="mono tabular">${fmtCurrency(inv.total)}</span></div>
+                <div class="totals-row"><span>${esc(t('sales.subtotal'))}</span><span class="mono tabular">${fmtCurrency(inv.subtotal)}</span></div>
+                ${inv.discount > 0 ? `<div class="totals-row"><span>${esc(t('sales.discount').replace(' ($)', ''))}</span><span class="mono tabular">-${fmtCurrency(inv.discount)}</span></div>` : ''}
+                <div class="totals-row totals-row--grand"><span>${esc(t('modal.totalPaid'))}</span><span class="mono tabular">${fmtCurrency(inv.total)}</span></div>
               </div>
             </div>
           </div>
@@ -2452,8 +2462,8 @@
             <h3 class="section-title">${esc(payload.title)}</h3>
             <p style="font-size:14px;color:var(--ink-secondary)">${esc(payload.message)}</p>
             <div class="modal-footer">
-              <button type="button" class="btn btn-secondary" data-action="close-modal">Cancel</button>
-              <button type="button" class="btn btn-danger" data-action="confirm-delete">Delete</button>
+              <button type="button" class="btn btn-secondary" data-action="close-modal">${esc(t('common.cancel'))}</button>
+              <button type="button" class="btn btn-danger" data-action="confirm-delete">${esc(t('common.delete'))}</button>
             </div>
           </div>
         </div>
@@ -2477,20 +2487,28 @@
               <div style="font-weight:700">${esc(state.user.fullName)}</div>
               <div class="role-label">${esc(roleLabel(state.user.role))} · @${esc(state.user.username)}${comp ? ` · ${esc(comp.code || comp.name)}` : ''}</div>
             </div>
-            <button type="button" class="btn-icon" data-action="close-more" aria-label="Close">${ICONS.close}</button>
+            <button type="button" class="btn-icon" data-action="close-more" aria-label="${esc(t('common.close'))}">${ICONS.close}</button>
           </div>
           <div class="modal-body stack-sm">
             ${secondary
               .map(
                 (item) => `
                   <button type="button" class="btn ${state.section === item.id ? 'btn-primary' : 'btn-secondary'} btn-full" style="justify-content:flex-start" data-nav="${item.id}">
-                    ${ICONS[item.icon]}<span>${esc(item.label)}</span>
+                    ${ICONS[item.icon]}<span>${esc(t(item.labelKey))}</span>
                   </button>
                 `
               )
               .join('')}
+            <div style="margin-top:8px;padding-top:10px;border-top:1px solid var(--border-color)">
+              <div class="field-label">${esc(t('app.language'))}</div>
+              <div class="segmented segmented--full">
+                ${SUPPORTED_LANGS.map(
+                  (l) => `<button type="button" class="seg-btn ${state.lang === l.code ? 'is-active' : ''}" data-set-lang="${l.code}">${esc(l.label)}</button>`
+                ).join('')}
+              </div>
+            </div>
             <button type="button" class="btn btn-danger-outline btn-full" style="justify-content:flex-start;margin-top:8px" data-action="logout">
-              ${ICONS.logout}<span>Sign Out</span>
+              ${ICONS.logout}<span>${esc(t('nav.signOut'))}</span>
             </button>
           </div>
         </div>
@@ -2522,21 +2540,29 @@
     const companyOptionsHtml = state.companies
       .map(
         (c) =>
-          `<option value="${c.id}" ${Number(state.selectedCompanyId) === Number(c.id) ? 'selected' : ''}>${esc(c.name)} (${esc(c.code)})${c.active ? '' : ' [Suspended]'}</option>`
+          `<option value="${c.id}" ${Number(state.selectedCompanyId) === Number(c.id) ? 'selected' : ''}>${esc(c.name)} (${esc(c.code)})${c.active ? '' : ` [${esc(t('common.suspended'))}]`}</option>`
       )
       .join('');
+
+    const mobileLangSelectHtml = `
+      <select id="mobile-lang-select" class="lang-select lang-select--compact" aria-label="${esc(t('app.switchLanguage'))}">
+        ${SUPPORTED_LANGS.map(
+          (l) => `<option value="${l.code}" ${state.lang === l.code ? 'selected' : ''}>${esc(l.short)}</option>`
+        ).join('')}
+      </select>
+    `;
 
     return `
       <div class="app-shell">
         <aside class="sidebar no-print">
           <div class="sidebar-header">
             <div class="brand-mark brand-mark--sm">SL</div>
-            <span class="brand-title" style="font-size:16px">StockLedger</span>
+            <span class="brand-title" style="font-size:16px">${esc(t('app.brand'))}</span>
           </div>
           ${
             activeCompany
               ? `<div class="sidebar-company">
-                  <div class="sidebar-company-label">${isMaster() ? 'Inspecting Company' : 'Company Workspace'}</div>
+                  <div class="sidebar-company-label">${esc(isMaster() ? t('nav.inspectingCompany') : t('nav.companyWorkspace'))}</div>
                   <div class="sidebar-company-name truncate">${esc(activeCompany.name)}</div>
                   ${activeCompany.code ? `<div class="sidebar-company-code">${esc(activeCompany.code)}</div>` : ''}
                 </div>`
@@ -2547,7 +2573,7 @@
               .map(
                 (item) => `
                   <button type="button" class="sidebar-link ${state.section === item.id ? 'is-active' : ''}" data-nav="${item.id}">
-                    ${ICONS[item.icon]}<span>${esc(item.label)}</span>
+                    ${ICONS[item.icon]}<span>${esc(t(item.labelKey))}</span>
                   </button>
                 `
               )
@@ -2556,44 +2582,46 @@
           <div class="sidebar-footer">
             <div class="sidebar-user-name truncate">${esc(state.user.fullName)}</div>
             <div class="sidebar-user-meta">${esc(roleLabel(state.user.role))} · <span class="mono">@${esc(state.user.username)}</span></div>
-            <button type="button" class="btn btn-secondary btn-sm btn-full" data-action="logout">${ICONS.logout}<span>Sign Out</span></button>
+            <button type="button" class="btn btn-secondary btn-sm btn-full" data-action="logout">${ICONS.logout}<span>${esc(t('nav.signOut'))}</span></button>
           </div>
         </aside>
 
         <div class="main-col">
           <header class="topbar-desktop no-print">
             <div class="topbar-breadcrumb">
-              <span class="truncate" style="color:var(--ink-muted)">${activeCompany ? esc(activeCompany.name) : 'Platform'}</span>
+              <span class="truncate" style="color:var(--ink-muted)">${activeCompany ? esc(activeCompany.name) : esc(t('nav.platform'))}</span>
               <span style="color:var(--border-strong)">/</span>
-              <strong class="font-display">${esc(currentConfig.label)}</strong>
+              <strong class="font-display">${esc(t(currentConfig.labelKey))}</strong>
             </div>
             <div class="topbar-actions">
               ${
                 isMaster() && state.companies.length > 0
-                  ? `<select id="topbar-company-select" class="company-select" aria-label="Switch company workspace">${companyOptionsHtml}</select>`
+                  ? `<select id="topbar-company-select" class="company-select" aria-label="${esc(t('nav.switchCompany'))}">${companyOptionsHtml}</select>`
                   : ''
               }
+              ${renderLangSelectHtml('topbar-lang-select', 'lang-select--compact')}
               <span style="font-size:12px;color:var(--ink-muted)">${esc(state.user.fullName)} · <strong style="color:var(--ink-primary)">${esc(roleLabel(state.user.role))}</strong></span>
-              ${state.section !== 'sales' && (!isMaster() || state.selectedCompanyId) ? `<button type="button" class="btn btn-blue btn-sm" data-nav="sales">${ICONS.plus}<span>New Sale</span></button>` : ''}
+              ${state.section !== 'sales' && (!isMaster() || state.selectedCompanyId) ? `<button type="button" class="btn btn-blue btn-sm" data-nav="sales">${ICONS.plus}<span>${esc(t('nav.newSale'))}</span></button>` : ''}
             </div>
           </header>
 
           <header class="topbar-mobile no-print">
             <div class="topbar-mobile-left">
               <div class="brand-mark brand-mark--sm">SL</div>
-              <span class="topbar-mobile-title truncate">${esc(currentConfig.label)}</span>
+              <span class="topbar-mobile-title truncate">${esc(t(currentConfig.labelKey))}</span>
             </div>
             <div class="topbar-mobile-right">
+              ${mobileLangSelectHtml}
               <span class="role-label">${esc(roleLabel(state.user.role))}</span>
-              <button type="button" class="btn-icon" data-action="logout" aria-label="Sign Out">${ICONS.logout}</button>
+              <button type="button" class="btn-icon" data-action="logout" aria-label="${esc(t('nav.signOut'))}">${ICONS.logout}</button>
             </div>
           </header>
 
           ${
             isMaster() && state.companies.length > 0
               ? `<div class="mobile-company-bar no-print">
-                  <span style="font-size:12px;font-weight:600;color:var(--ink-muted);white-space:nowrap">Company:</span>
-                  <select id="mobile-company-select" class="company-select" aria-label="Switch company workspace">${companyOptionsHtml}</select>
+                  <span style="font-size:12px;font-weight:600;color:var(--ink-muted);white-space:nowrap">${esc(t('nav.companyLabel'))}</span>
+                  <select id="mobile-company-select" class="company-select" aria-label="${esc(t('nav.switchCompany'))}">${companyOptionsHtml}</select>
                 </div>`
               : activeCompany
               ? `<div class="mobile-company-bar no-print">
@@ -2611,13 +2639,13 @@
             .map(
               (item) => `
                 <button type="button" class="bottom-nav-btn ${state.section === item.id ? 'is-active' : ''}" data-nav="${item.id}">
-                  ${ICONS[item.icon]}<span>${esc(item.shortLabel)}</span>
+                  ${ICONS[item.icon]}<span>${esc(t(item.shortLabelKey))}</span>
                 </button>
               `
             )
             .join('')}
           <button type="button" class="bottom-nav-btn ${secondaryActive || state.moreOpen ? 'is-active' : ''}" data-action="open-more">
-            ${ICONS.menu}<span>More</span>
+            ${ICONS.menu}<span>${esc(t('nav.more'))}</span>
           </button>
         </nav>
 
@@ -2680,8 +2708,15 @@
       if (p && btn) {
         const show = p.type === 'password';
         p.type = show ? 'text' : 'password';
-        btn.textContent = show ? 'Hide' : 'Show';
+        btn.textContent = show ? t('common.hide') : t('common.show');
+        btn.setAttribute('aria-label', show ? t('login.hidePassword') : t('login.showPassword'));
       }
+      return;
+    }
+
+    const langBtn = target.closest('[data-set-lang]');
+    if (langBtn) {
+      setLanguage(langBtn.dataset.setLang);
       return;
     }
 
@@ -2708,6 +2743,9 @@
         state.companies = [];
         state.selectedCompanyId = null;
         state.section = 'dashboard';
+        state.histTab = 'movements';
+        state.movements = [];
+        state.activities = [];
         state.cart = [];
         state.moreOpen = false;
         render();
@@ -2728,7 +2766,7 @@
           const slug = comp && comp.code ? comp.code.toLowerCase() : 'company';
           const snap = await api('/api/backup/export?format=json');
           downloadFile(`stockledger-${slug}-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(snap, null, 2), 'application/json');
-          setBanner('success', `Downloaded JSON backup (${snap.data.products.length} products).`);
+          setBanner('success', t('backup.jsonDownloaded', { count: fmtNum(snap.data.products.length) }));
         } catch (err) { setBanner('error', err.message); }
         render();
       }
@@ -2738,7 +2776,7 @@
           const slug = comp && comp.code ? comp.code.toLowerCase() : 'company';
           const sql = await api('/api/backup/export?format=sql');
           downloadFile(`stockledger-${slug}-backup-${new Date().toISOString().slice(0, 10)}.sql`, sql, 'application/sql');
-          setBanner('success', 'Downloaded SQL data dump (.sql).');
+          setBanner('success', t('backup.sqlDownloaded'));
         } catch (err) { setBanner('error', err.message); }
         render();
       }
@@ -2752,7 +2790,7 @@
           const res = await api('/api/backup/restore', { method: 'POST', body: JSON.stringify(state.backupPreview) });
           state.backupPreview = null;
           state.backupFileName = '';
-          setBanner('success', `Restored ${res.restored.products} products, ${res.restored.suppliers} suppliers, ${res.restored.sales} invoices.`);
+          setBanner('success', t('backup.restoredMsg', { products: fmtNum(res.restored.products), suppliers: fmtNum(res.restored.suppliers), sales: fmtNum(res.restored.sales) }));
         } catch (err) { setBanner('error', err.message); }
         render();
       }
@@ -2761,7 +2799,7 @@
         try {
           await api(endpoint, { method: 'DELETE' });
           state.modal = null;
-          setBanner('success', 'Record deleted.');
+          setBanner('success', t('common.recordDeleted'));
           await loadSectionData(state.section);
         } catch (err) {
           state.modal = null;
@@ -2791,7 +2829,7 @@
       if (c) {
         try {
           await api(`/api/companies/${c.id}`, { method: 'PUT', body: JSON.stringify({ active: !c.active }) });
-          setBanner('success', `${c.name} ${c.active ? 'suspended' : 'activated'}.`);
+          setBanner('success', t('companies.statusChanged', { name: c.name, status: c.active ? t('companies.statusSuspended') : t('companies.statusActivated') }));
           await loadSectionData('companies');
         } catch (err) {
           setBanner('error', err.message);
@@ -2815,8 +2853,8 @@
         state.modal = {
           type: 'confirm-delete',
           payload: {
-            title: 'Delete Company Workspace',
-            message: `Permanently delete ${c.name} (${c.code}) and all its products, sales, purchases, suppliers, and staff accounts?`,
+            title: t('companies.deleteTitle'),
+            message: t('companies.deleteMsg', { name: c.name, code: c.code }),
             endpoint: `/api/companies/${c.id}`,
           },
         };
@@ -2840,7 +2878,7 @@
     if (delProd) {
       const p = state.products.find((x) => x.id === Number(delProd.dataset.delProduct));
       if (p) {
-        state.modal = { type: 'confirm-delete', payload: { title: 'Delete Product', message: `Remove ${p.name} (${p.sku}) from active inventory?`, endpoint: `/api/products/${p.id}` } };
+        state.modal = { type: 'confirm-delete', payload: { title: t('inventory.deleteTitle'), message: t('inventory.deleteMsg', { name: p.name, sku: p.sku }), endpoint: `/api/products/${p.id}` } };
         render();
       }
       return;
@@ -2857,7 +2895,7 @@
       const existing = state.cart.find((c) => c.product.id === p.id);
       if (existing) {
         if (existing.quantity >= p.quantity) {
-          setBanner('error', `Only ${p.quantity} ${p.unit} available for ${p.name}.`);
+          setBanner('error', t('sales.stockLimit', { qty: fmtNum(p.quantity), unit: p.unit, name: p.name }));
         } else {
           existing.quantity += 1;
           setBanner(null, '');
@@ -2933,7 +2971,7 @@
     if (delSup) {
       const s = state.suppliers.find((x) => x.id === Number(delSup.dataset.delSupplier));
       if (s) {
-        state.modal = { type: 'confirm-delete', payload: { title: 'Delete Supplier', message: `Remove ${s.name}? Linked products remain in inventory.`, endpoint: `/api/suppliers/${s.id}` } };
+        state.modal = { type: 'confirm-delete', payload: { title: t('suppliers.deleteTitle'), message: t('suppliers.deleteMsg', { name: s.name }), endpoint: `/api/suppliers/${s.id}` } };
         render();
       }
       return;
@@ -2950,7 +2988,7 @@
     if (delUser) {
       const u = state.users.find((x) => x.id === Number(delUser.dataset.delUser));
       if (u) {
-        state.modal = { type: 'confirm-delete', payload: { title: 'Delete Account', message: `Permanently delete ${u.fullName} (@${u.username})?`, endpoint: `/api/users/${u.id}` } };
+        state.modal = { type: 'confirm-delete', payload: { title: t('users.deleteTitle'), message: t('users.deleteMsg', { name: u.fullName, username: u.username }), endpoint: `/api/users/${u.id}` } };
         render();
       }
       return;
@@ -2958,7 +2996,12 @@
 
     // History tabs & type filters
     const histTab = target.closest('[data-hist-tab]');
-    if (histTab) { state.histTab = histTab.dataset.histTab; render(); return; }
+    if (histTab) {
+      if (histTab.dataset.histTab === 'activities' && !isMaster()) return;
+      state.histTab = histTab.dataset.histTab;
+      render();
+      return;
+    }
     const histType = target.closest('[data-hist-type]');
     if (histType) { state.histType = histType.dataset.histType; render(); return; }
   });
@@ -3008,54 +3051,56 @@
   });
 
   document.addEventListener('change', async (e) => {
-    const t = e.target;
-    if (!(t instanceof Element)) return;
+    const el = e.target;
+    if (!(el instanceof Element)) return;
 
-    if (t.id === 'topbar-company-select' || t.id === 'mobile-company-select') {
-      await switchCompanyContext(t.value);
-    } else if (t.id === 'users-company-filter') {
-      state.usersCompanyFilter = t.value;
+    if (el.id === 'login-lang-select' || el.id === 'topbar-lang-select' || el.id === 'mobile-lang-select') {
+      setLanguage(el.value);
+    } else if (el.id === 'topbar-company-select' || el.id === 'mobile-company-select') {
+      await switchCompanyContext(el.value);
+    } else if (el.id === 'users-company-filter') {
+      state.usersCompanyFilter = el.value;
       render();
-    } else if (t.id === 'user-modal-role') {
+    } else if (el.id === 'user-modal-role') {
       const wrap = document.getElementById('user-modal-company-wrap');
       const sel = document.getElementById('user-modal-company');
       if (wrap && sel) {
-        const masterSelected = t.value === 'master_admin';
+        const masterSelected = el.value === 'master_admin';
         wrap.classList.toggle('hidden', masterSelected);
         sel.disabled = masterSelected;
       }
-    } else if (t.id === 'inv-cat-select') {
-      state.invCategory = t.value;
+    } else if (el.id === 'inv-cat-select') {
+      state.invCategory = el.value;
       const box = document.getElementById('inventory-list-container');
       if (box) box.innerHTML = renderInventoryListHtml();
-    } else if (t.id === 'po-supplier') {
-      state.poSupplierId = t.value;
-    } else if (t.dataset.poProd !== undefined) {
-      const idx = Number(t.dataset.poProd);
-      const prod = state.products.find((p) => String(p.id) === t.value);
-      state.poLines[idx].productId = t.value;
+    } else if (el.id === 'po-supplier') {
+      state.poSupplierId = el.value;
+    } else if (el.dataset.poProd !== undefined) {
+      const idx = Number(el.dataset.poProd);
+      const prod = state.products.find((p) => String(p.id) === el.value);
+      state.poLines[idx].productId = el.value;
       if (prod) state.poLines[idx].unitCost = Number(prod.costPrice).toFixed(2);
       render();
-    } else if (t.dataset.cartQty !== undefined) {
-      const id = Number(t.dataset.cartQty);
-      const val = Math.floor(Number(t.value) || 0);
+    } else if (el.dataset.cartQty !== undefined) {
+      const id = Number(el.dataset.cartQty);
+      const val = Math.floor(Number(el.value) || 0);
       if (val <= 0) state.cart = state.cart.filter((c) => c.product.id !== id);
       else {
         const item = state.cart.find((c) => c.product.id === id);
         if (item) item.quantity = Math.min(val, item.product.quantity);
       }
       render();
-    } else if (t.id === 'sale-discount') {
+    } else if (el.id === 'sale-discount') {
       render();
-    } else if (t.id === 'backup-file-input') {
-      const file = t.files && t.files[0];
+    } else if (el.id === 'backup-file-input') {
+      const file = el.files && el.files[0];
       if (!file) return;
       const reader = new FileReader();
       reader.onload = () => {
         try {
           const parsed = JSON.parse(String(reader.result || ''));
           if (!parsed?.data || !Array.isArray(parsed.data.products) || !Array.isArray(parsed.data.suppliers)) {
-            setBanner('error', 'The selected JSON file is not a valid StockLedger backup snapshot.');
+            setBanner('error', t('backup.invalidFile'));
             state.backupPreview = null;
           } else {
             state.backupPreview = parsed;
@@ -3063,7 +3108,7 @@
             setBanner(null, '');
           }
         } catch {
-          setBanner('error', 'Unable to parse JSON file.');
+          setBanner('error', t('backup.parseError'));
           state.backupPreview = null;
         }
         render();
@@ -3088,6 +3133,9 @@
         state.user = res.user;
         state.selectedCompanyId = null;
         state.companies = [];
+        state.histTab = 'movements';
+        state.movements = [];
+        state.activities = [];
         setBanner(null, '');
         if (isMaster()) {
           await syncMasterCompanies();
@@ -3096,7 +3144,7 @@
           await navigate('dashboard');
         }
       } catch (err) {
-        setBanner('error', err.message || 'Sign in failed');
+        setBanner('error', err.message || t('login.failed'));
         render();
       }
       return;
@@ -3130,7 +3178,7 @@
           }
         }
         state.modal = null;
-        setBanner('success', editing ? 'Company updated.' : 'Company workspace created.');
+        setBanner('success', editing ? t('companies.updated') : t('companies.created'));
         await loadSectionData('companies');
       } catch (err) {
         setBanner('error', err.message);
@@ -3158,7 +3206,7 @@
         if (editing) await api(`/api/products/${editing.id}`, { method: 'PUT', body: JSON.stringify(payload) });
         else await api('/api/products', { method: 'POST', body: JSON.stringify(payload) });
         state.modal = null;
-        setBanner('success', editing ? 'Product updated.' : 'Product added.');
+        setBanner('success', editing ? t('inventory.updated') : t('inventory.added'));
         await loadSectionData('inventory');
       } catch (err) {
         setBanner('error', err.message);
@@ -3182,7 +3230,7 @@
         if (editing) await api(`/api/suppliers/${editing.id}`, { method: 'PUT', body: JSON.stringify(payload) });
         else await api('/api/suppliers', { method: 'POST', body: JSON.stringify(payload) });
         state.modal = null;
-        setBanner('success', editing ? 'Supplier updated.' : 'Supplier added.');
+        setBanner('success', editing ? t('suppliers.updated') : t('suppliers.added'));
         await loadSectionData('suppliers');
       } catch (err) {
         setBanner('error', err.message);
@@ -3213,7 +3261,7 @@
         if (editing) await api(`/api/users/${editing.id}`, { method: 'PUT', body: JSON.stringify(payload) });
         else await api('/api/users', { method: 'POST', body: JSON.stringify(payload) });
         state.modal = null;
-        setBanner('success', editing ? 'Account updated.' : 'Account created.');
+        setBanner('success', editing ? t('users.updated') : t('users.created'));
         await loadSectionData('users');
       } catch (err) {
         setBanner('error', err.message);
@@ -3228,7 +3276,7 @@
         const res = await api('/api/sales', {
           method: 'POST',
           body: JSON.stringify({
-            customerName: state.saleCustomerName.trim() || 'Walk-in Customer',
+            customerName: state.saleCustomerName.trim() || t('sales.walkInDefault'),
             customerPhone: state.saleCustomerPhone.trim(),
             paymentMethod: state.salePaymentMethod,
             discount: Number(state.saleDiscount || 0),
@@ -3237,12 +3285,12 @@
           }),
         });
         state.cart = [];
-        state.saleCustomerName = 'Walk-in Customer';
+        state.saleCustomerName = t('sales.walkInDefault');
         state.saleCustomerPhone = '';
         state.saleDiscount = '0';
         state.saleNotes = '';
         state.modal = { type: 'invoice', payload: res.sale };
-        setBanner('success', `Invoice ${res.sale.invoiceNumber} created and stock deducted.`);
+        setBanner('success', t('sales.invoiceCreated', { inv: res.sale.invoiceNumber }));
         await loadSectionData('sales');
       } catch (err) {
         setBanner('error', err.message);
@@ -3256,7 +3304,7 @@
         .filter((l) => l.productId && Number(l.quantity) > 0)
         .map((l) => ({ productId: Number(l.productId), quantity: Math.floor(Number(l.quantity)), unitCost: Number(l.unitCost) || 0 }));
       if (validItems.length === 0) {
-        setBanner('error', 'Select at least one product with a positive quantity.');
+        setBanner('error', t('purchases.selectOneAlert'));
         render();
         return;
       }
@@ -3272,7 +3320,7 @@
         });
         state.poReference = '';
         state.poNotes = '';
-        setBanner('success', `Purchase ${res.purchase.referenceNumber} recorded and stock updated.`);
+        setBanner('success', t('purchases.recorded', { ref: res.purchase.referenceNumber }));
         await loadSectionData('purchases');
       } catch (err) {
         setBanner('error', err.message);
